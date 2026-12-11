@@ -42,7 +42,7 @@ svg { display: block; }
 #home { align-items: center; }
 #home .bar { align-self: stretch; }
 .home-art { flex: 1 1 0; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 1rem; }
-#hero { flex: 1 1 0; min-height: 0; width: 100%; max-width: 46rem; }
+#hero { flex: 0 1 auto; aspect-ratio: 400 / 240; min-height: 0; width: 100%; max-width: 46rem; }
 .logo {
   margin: .2rem 0 1.3rem; font-size: clamp(2.4rem, 11vmin, 5rem); line-height: 1; color: #fff; letter-spacing: .02em;
   -webkit-text-stroke: .5rem var(--outline); paint-order: stroke fill; text-shadow: 0 .3rem 0 var(--outline);

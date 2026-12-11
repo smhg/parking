@@ -96,6 +96,7 @@ export class Game {
     this.moves++;
     this.view.clearHint();
     this.hooks.onMove();
+    if (!before.revealed[id]) this.view.reveal(v); // a mystery vehicle taken out with the lift
     audio.sfx(lifted ? 'lift' : 'go');
     this.hooks.buzz(10);
     const gen = this.gen;
