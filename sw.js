@@ -1,6 +1,6 @@
 // Offline support. All game files are stored on first visit and served from that store afterwards.
 // IMPORTANT: change VERSION whenever any file below changes, otherwise installed tablets keep the old game.
-const VERSION = 'instappen-v1';
+const VERSION = 'instappen-v2';
 const FILES = [
   './',
   'index.html',

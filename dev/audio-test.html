@@ -11,18 +11,30 @@
   button { font: inherit; padding: 6px 10px; margin: 2px; border-radius: 8px; border: 1px solid #999; background: #fff; }
   button:active { background: #dde; }
   label { margin-right: 12px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; }
+  .row > b { width: 96px; font-weight: 600; }
   #result { font: bold 15px monospace; margin: 6px 0; }
   #result.ok { color: #0a6b2d; }
   #result.bad { color: #b00020; }
-  pre { font: 10.5px/1.25 monospace; margin: 4px 0; column-count: 2; column-gap: 24px; white-space: pre; }
+  pre { font: 10.5px/1.25 monospace; margin: 4px 0; white-space: pre; overflow-x: auto; }
 </style>
 </head>
 <body>
 <h1>Instappen! audio test</h1>
 <div id="result"></div>
-<pre id="out"></pre>
 
-<h2>Effects</h2>
+<h2>Vehicle voices (pick a theme and a length, then click through the kinds)</h2>
+<div>
+  <label><input type="radio" name="theme" value="city" checked> city</label>
+  <label><input type="radio" name="theme" value="animals"> animals</label>
+  &nbsp;|&nbsp;
+  <label><input type="radio" name="len" value="2" checked> short vehicle (len 2)</label>
+  <label><input type="radio" name="len" value="3"> long vehicle (len 3)</label>
+</div>
+<div id="voices"></div>
+<div class="row"><b>whole turn</b><span id="turns"></span></div>
+
+<h2>Effects (all, neutral voice)</h2>
 <div id="sfx"></div>
 <h2>Runs</h2>
 <div>
@@ -30,13 +42,16 @@
   <button id="run-board10">10 figures boarding</button>
   <button id="run-stars">3 stars</button>
 </div>
-<h2>Music</h2>
+<h2>Music (the first button plays a tune from the top; the numbered ones start at that pattern of its order list)</h2>
 <div id="tunes"></div>
 <div>
   <label><input type="checkbox" id="sfx-on" checked> effects on</label>
   <label><input type="checkbox" id="music-on" checked> music on</label>
   <button id="run-auto">run auto test</button>
+  <button id="run-offline">measure only (offline)</button>
+  <button id="run-tunes">play both tunes through and count sources (3 min)</button>
 </div>
+<pre id="out"></pre>
 
 <script type="module">
 import { audio } from '../js/audio.js';
@@ -45,7 +60,103 @@ const dbg = audio._debug;
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const THEMES = ['city', 'animals'];
+const KINDS = {
+  city: ['police', 'fire', 'ambulance', 'roadwork', 'bin lorry', 'tow truck'],
+  animals: ['cat', 'bunny', 'chick', 'frog', 'fox', 'penguin'],
+};
+// The effects that take a kind of vehicle.
+const VOICED = ['go', 'park', 'depart', 'bump', 'lift'];
+
 // ---- buttons for listening by ear
+
+let theme = 'city';
+let len = 2;
+
+async function boardRun(type, seats) {
+  audio.unlock();
+  for (let i = 0; i < seats; i++) {
+    audio.sfx('board', { type, step: i, last: i === seats - 1 });
+    await sleep(85);
+  }
+}
+
+// A siren as the game uses it: started when the drive begins, stopped on arrival.
+async function sirenFor(type, ms) {
+  audio.unlock();
+  const stop = audio.siren(type);
+  await sleep(ms);
+  stop();
+}
+
+// One whole turn as the game plays it: pull out, arrive, fill up, drive off.
+async function turn(type) {
+  audio.unlock();
+  const seats = len === 3 ? 6 : 4;
+  audio.sfx('go', { type, len });
+  const stopSiren = audio.siren(type);
+  await sleep(900);
+  stopSiren();
+  audio.sfx('park', { type, len });
+  await sleep(350);
+  await boardRun(type, seats);
+  await sleep(250);
+  audio.sfx('depart', { type, len });
+}
+
+function buildVoices() {
+  const box = $('voices');
+  box.textContent = '';
+  const row = (title) => {
+    const r = document.createElement('div');
+    r.className = 'row';
+    const b = document.createElement('b');
+    b.textContent = title;
+    r.append(b);
+    box.append(r);
+    return r;
+  };
+  const button = (parent, text, fn) => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.onclick = fn;
+    parent.append(b);
+  };
+  const kinds = KINDS[theme];
+  for (const name of VOICED) {
+    const r = row(name);
+    kinds.forEach((kind, type) => button(r, kind, () => { audio.unlock(); audio.sfx(name, { type, len }); }));
+    button(r, '(no type)', () => { audio.unlock(); audio.sfx(name, { len }); });
+  }
+  if (theme === 'city') {
+    const sr = row('siren');
+    for (let type = 0; type < 3; type++) button(sr, kinds[type] + ' (2.5 s)', () => sirenFor(type, 2500));
+    button(sr, 'short drive (0.6 s each)', async () => { for (let type = 0; type < 3; type++) { await sirenFor(type, 600); await sleep(300); } });
+    button(sr, 'all three at once', () => { for (let type = 0; type < 3; type++) sirenFor(type, 3000); });
+    button(sr, 'six at once', () => { for (let i = 0; i < 6; i++) sirenFor(i % 3, 3000); });
+    button(sr, 'never stopped (ends after 8 s)', () => { audio.unlock(); audio.siren(0); });
+    button(sr, 'stop all', () => audio.sirensOff());
+  }
+  const r4 = row('board x4');
+  kinds.forEach((kind, type) => button(r4, kind, () => boardRun(type, 4)));
+  const r6 = row('board x6');
+  kinds.forEach((kind, type) => button(r6, kind, () => boardRun(type, 6)));
+  const rs = row('other');
+  button(rs, 'tap', () => { audio.unlock(); audio.sfx('tap'); });
+  button(rs, 'full', () => { audio.unlock(); audio.sfx('full'); });
+  button(rs, 'board, one seat', () => { audio.unlock(); audio.sfx('board', { step: 0 }); });
+  const turns = $('turns');
+  turns.textContent = '';
+  kinds.forEach((kind, type) => button(turns, kind, () => turn(type)));
+}
+
+for (const el of document.querySelectorAll('input[name=theme]')) {
+  el.onchange = () => { theme = el.value; audio.setTheme(theme); buildVoices(); };
+}
+for (const el of document.querySelectorAll('input[name=len]')) {
+  el.onchange = () => { len = Number(el.value); };
+}
+buildVoices();
 
 for (const name of dbg.sfxNames) {
   const b = document.createElement('button');
@@ -53,10 +164,31 @@ for (const name of dbg.sfxNames) {
   b.onclick = () => { audio.unlock(); audio.sfx(name, { step: 0 }); };
   $('sfx').append(b);
 }
-for (const id of [...dbg.tuneNames, null]) {
+// Starts a tune at a pattern of its order list (0 = from the top, as the game does).
+function playTune(id, pattern) {
+  audio.unlock();
+  audio.music(null);
+  dbg.startAtPattern(pattern);
+  audio.music(id);
+}
+for (const id of dbg.tuneNames) {
+  const r = document.createElement('div');
+  r.className = 'row';
+  const info = dbg.tuneInfo(id);
+  const add = (text, fn) => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.onclick = fn;
+    r.append(b);
+  };
+  add(`music: ${id} (${info.bpm} BPM, ${info.key}, ${info.seconds.toFixed(0)} s)`, () => playTune(id, 0));
+  info.order.forEach((name, i) => add(`${i + 1} ${name}`, () => playTune(id, i)));
+  $('tunes').append(r);
+}
+{
   const b = document.createElement('button');
-  b.textContent = id === null ? 'stop music' : 'music: ' + id;
-  b.onclick = () => { audio.unlock(); audio.music(id); };
+  b.textContent = 'stop music';
+  b.onclick = () => { audio.unlock(); audio.music(null); };
   $('tunes').append(b);
 }
 const burst = async (name, n, gap, wrap) => {
@@ -68,81 +200,317 @@ $('run-board10').onclick = () => burst('board', 10, 90, 5);
 $('run-stars').onclick = () => burst('star', 3, 350);
 $('sfx-on').onchange = (e) => audio.setSfx(e.target.checked);
 $('music-on').onchange = (e) => audio.setMusic(e.target.checked);
-$('run-auto').onclick = () => auto();
+$('run-auto').onclick = () => auto(true);
+$('run-offline').onclick = () => auto(false);
+$('run-tunes').onclick = () => tunesLive();
 
 // ---- measuring
 
-function stats(buf) {
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i]; re[i] = re[j]; re[j] = tr;
+      const ti = im[i]; im[i] = im[j]; im[j] = ti;
+    }
+  }
+  for (let size = 2; size <= n; size <<= 1) {
+    const ang = (-2 * Math.PI) / size;
+    const wr = Math.cos(ang);
+    const wi = Math.sin(ang);
+    for (let i = 0; i < n; i += size) {
+      let cr = 1;
+      let ci = 0;
+      for (let k = 0; k < size / 2; k++) {
+        const a = i + k;
+        const b = a + size / 2;
+        const xr = re[b] * cr - im[b] * ci;
+        const xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi;
+        re[a] += xr; im[a] += xi;
+        const t = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = t;
+      }
+    }
+  }
+}
+
+// peak, RMS and length of the sounding part; with spectrum also the share of the
+// energy below 300 Hz, 300 Hz..2 kHz, 2..5 kHz and above 5 kHz, and the centroid.
+function stats(buf, spectrum) {
   const d = buf.getChannelData(0);
-  let peak = 0, at = 0, sum = 0, first = -1, last = -1;
+  let peak = 0, at = 0, first = -1, last = -1;
   for (let i = 0; i < d.length; i++) {
     const a = Math.abs(d[i]);
     if (a > peak) { peak = a; at = i / buf.sampleRate; }
-    sum += d[i] * d[i];
     if (a > 0.001) { if (first < 0) first = i; last = i; }
   }
   // RMS over the sounding part only
   let act = 0;
   for (let i = Math.max(0, first); i <= last; i++) act += d[i] * d[i];
   const n = last - first + 1;
-  return {
+  const s = {
     peak,
     at,
     rms: first < 0 ? 0 : Math.sqrt(act / n),
     dur: first < 0 ? 0 : n / buf.sampleRate,
   };
+  if (spectrum && first >= 0) {
+    let size = 1024;
+    while (size < n) size <<= 1;
+    const re = new Float64Array(size);
+    const im = new Float64Array(size);
+    for (let i = 0; i < n; i++) re[i] = d[first + i];
+    fft(re, im);
+    const e = [0, 0, 0, 0];
+    let total = 0, moment = 0;
+    for (let k = 1; k < size / 2; k++) {
+      const f = (k * buf.sampleRate) / size;
+      const p = re[k] * re[k] + im[k] * im[k];
+      e[f < 300 ? 0 : f < 2000 ? 1 : f < 5000 ? 2 : 3] += p;
+      total += p;
+      moment += p * f;
+    }
+    s.bands = e.map((x) => x / total);
+    s.centroid = moment / total;
+  }
+  return s;
 }
 
-const fmt = (label, s) =>
-  `${label.padEnd(17)} peak ${s.peak.toFixed(3)}  rms ${s.rms.toFixed(3)}  ${(s.dur * 1000).toFixed(0).padStart(5)} ms`;
+const pct = (x) => (x * 100).toFixed(0).padStart(3) + '%';
+const fmt = (label, s) => {
+  let line = `${label.padEnd(26)} peak ${s.peak.toFixed(3)}  rms ${s.rms.toFixed(3)}  ${(s.dur * 1000).toFixed(0).padStart(5)} ms`;
+  if (s.bands) line += `  | ${pct(s.bands[0])} ${pct(s.bands[1])} ${pct(s.bands[2])} ${pct(s.bands[3])}  ~${s.centroid.toFixed(0).padStart(4)} Hz`;
+  return line;
+};
 
-async function offline(lines) {
-  let worst = 0;
+// Longest allowed sounding time per reworked effect, in seconds.
+const MAX_DUR = { tap: 0.1, go: 0.75, park: 0.35, depart: 0.95, bump: 0.4, full: 0.35, lift: 1.4 };
+
+// The music level the tunes are aimed at (whole loop, through the output chain).
+const MUSIC_RMS = [0.018, 0.036];
+
+// Largest jump between two neighbouring samples in a stretch of a buffer: a click
+// shows up as a jump far bigger than the music makes by itself.
+function maxStep(d, from, to) {
+  let m = 0;
+  for (let i = Math.max(1, from); i < Math.min(d.length, to); i++) {
+    const a = Math.abs(d[i] - d[i - 1]);
+    if (a > m) m = a;
+  }
+  return m;
+}
+
+// Both tunes offline: the whole loop, every pattern of it, and stopping it.
+async function tuneTable(lines) {
   const problems = [];
+  const loudest = {};
+  let musicRms = 1;
+  let worst = 0;
+  lines.push('OFFLINE, one full loop of each tune: peak, RMS, length | energy <300 Hz, 300-2k, 2-5k, >5k, centroid');
+  for (const id of dbg.tuneNames) {
+    const info = dbg.tuneInfo(id);
+    const len = dbg.tuneLength(id);
+    for (const p of info.problems) problems.push(`tune ${id}: ${p}`);
+    lines.push(`${id}: ${info.bpm} BPM, ${info.key}, ${info.order.length} patterns of 4 bars from ${info.patterns} different ones, ${len.toFixed(2)} s per loop`);
+    lines.push(`  order: ${info.order.join(' ')}`);
+    const buf = await dbg.render(len, [{ t: 0, music: id }]);
+    const s = stats(buf, true);
+    lines.push(fmt(`music ${id} ${len.toFixed(1)}s`, s) + `  loudest at ${s.at.toFixed(2)} s`);
+    worst = Math.max(worst, s.peak);
+    musicRms = Math.min(musicRms, s.rms);
+    if (s.peak >= 1) problems.push(`music ${id} clips`);
+    if (s.rms < MUSIC_RMS[0] || s.rms > MUSIC_RMS[1]) problems.push(`music ${id} rms ${s.rms.toFixed(3)} is outside ${MUSIC_RMS.join('..')}`);
+    if (s.peak > 0.3) problems.push(`music ${id} peaks too high for background music`);
+    if (s.bands[3] > 0.12) problems.push(`music ${id} has too much above 5 kHz`);
+    if (len < 60 || len > 95) problems.push(`music ${id} loop is ${len.toFixed(0)} s`);
+    // every pattern of the order list by itself
+    const d = buf.getChannelData(0);
+    const per = len / info.order.length;
+    let best = -1;
+    for (let i = 0; i < info.order.length; i++) {
+      const a = Math.round((0.01 + i * per) * buf.sampleRate);
+      const b = Math.min(d.length, Math.round((0.01 + (i + 1) * per) * buf.sampleRate));
+      let peak = 0, sum = 0;
+      for (let k = a; k < b; k++) { const x = Math.abs(d[k]); if (x > peak) peak = x; sum += d[k] * d[k]; }
+      const rms = Math.sqrt(sum / (b - a));
+      lines.push(`  ${String(i + 1).padStart(2)} ${info.order[i].padEnd(6)} ${(i * per).toFixed(1).padStart(5)} s  peak ${peak.toFixed(3)}  rms ${rms.toFixed(3)}`);
+      if (!(rms > 0.004)) problems.push(`music ${id} pattern ${i + 1} is silent`);
+      if (best < 0 || rms > best) { best = rms; loudest[id] = i; }
+    }
+    // the mix: each instrument by itself over the first main-theme pattern
+    const first = Math.max(0, info.order.indexOf('A'));
+    for (const only of ['lead', 'arp', 'bass', 'kick', 'noise']) {
+      const m = stats(await dbg.render(per + 1.2, [{ t: 1.2, music: id, from: first, only }]), true);
+      lines.push(fmt(`  ${only} alone (pattern ${first + 1})`, m));
+    }
+    // the seam: the last bar of the loop and the first of the next must join up
+    const seam = await dbg.render(per + 2, [{ t: 0, music: id, from: info.order.length - 1 }]);
+    const sd = seam.getChannelData(0);
+    const at = Math.round((0.01 + per) * seam.sampleRate);
+    const here = maxStep(sd, at - 2000, at + 2000);
+    const usual = maxStep(sd, at - 40000, at - 2000);
+    lines.push(`  loop seam: largest sample step ${here.toFixed(4)} (in the bars before it ${usual.toFixed(4)})`);
+    if (here > usual * 1.5 + 0.002) problems.push(`music ${id} clicks where the loop starts again`);
+  }
+
+  lines.push('');
+  lines.push('OFFLINE, stopping a tune: largest sample step during the fade against the same music left playing, then silence');
+  for (const id of dbg.tuneNames) {
+    for (const [label, dur] of [['in full flight', 2.37], ['on a kick', 60 / dbg.tuneInfo(id).bpm * 8 - 0.004], ['during its fade-in', 0.4]]) {
+      // The tune starts 1.2 s into the render: a brand-new context's limiter ducks
+      // the first few hundred milliseconds, which would hide the fade-in case.
+      const from = loudest[id];
+      const total = 1.2 + dur + 1.2;
+      const stopped = (await dbg.render(total, [{ t: 1.2, music: id, from, dur }])).getChannelData(0);
+      const playing = (await dbg.render(total, [{ t: 1.2, music: id, from }])).getChannelData(0);
+      const at = Math.round((1.21 + dur) * 44100);
+      const fadeEnd = at + Math.round(0.3 * 44100);
+      const a = maxStep(stopped, at - 200, fadeEnd);
+      const b = maxStep(playing, at - 200, fadeEnd);
+      let tail = 0;
+      for (let i = fadeEnd; i < stopped.length; i++) tail = Math.max(tail, Math.abs(stopped[i]));
+      let before = 0;
+      for (let i = at - 4000; i < at; i++) before = Math.max(before, Math.abs(stopped[i]));
+      lines.push(`  ${id} ${label.padEnd(18)} level before ${before.toFixed(3)}  step stopped ${a.toFixed(4)} / playing ${b.toFixed(4)}  after the fade ${tail.toFixed(5)}`);
+      if (a > b + 0.002) problems.push(`music ${id} clicks when stopped ${label}`);
+      if (tail > 0.0005) problems.push(`music ${id} is not silent after stopping ${label}`);
+      if (!(before > 0.003)) problems.push(`music ${id} was not playing before the stop ${label}`);
+    }
+  }
+  lines.push('');
+  return { problems, loudest, musicRms, worst };
+}
+
+async function offline(lines, tunes) {
+  let worst = tunes.worst;
+  const problems = [];
+  const loud = (id) => ({ t: 0, music: id, from: tunes.loudest[id] });
   const check = (label, s, maxDur) => {
     lines.push(fmt(label, s));
     if (s.peak > worst) worst = s.peak;
     if (!(s.peak > 0.01)) problems.push(label + ' is silent');
     if (s.peak >= 1) problems.push(label + ' clips');
     if (maxDur && s.dur > maxDur) problems.push(label + ' is too long');
+    if (s.bands && s.bands[3] > 0.4) problems.push(label + ' is dominated by energy above 5 kHz');
+  };
+  const one = async (label, name, th, opts, maxDur) => {
+    const s = stats(await dbg.render(2.6, [{ t: 1, sfx: name, opts, theme: th }]), true);
+    check(label, s, maxDur);
+    return s;
   };
   // Effects start 1 s into the render: a brand-new context's limiter ducks the
   // first few hundred milliseconds, which would make every reading too low.
   lines.push('OFFLINE, each effect alone (through the full output chain)');
   for (const name of dbg.sfxNames) {
-    check(name, stats(await dbg.render(3.5, [{ t: 1, sfx: name, opts: { step: 0 } }])), 1.6);
+    check(name, stats(await dbg.render(3.5, [{ t: 1, sfx: name, opts: { step: 0 }, theme: 'city' }])), 1.6);
   }
-  check('board step 5', stats(await dbg.render(3.5, [{ t: 1, sfx: 'board', opts: { step: 5 } }])), 1.6);
+  check('board step 5', stats(await dbg.render(3.5, [{ t: 1, sfx: 'board', opts: { step: 5 }, theme: 'city' }])), 1.6);
   check('star step 2', stats(await dbg.render(3.5, [{ t: 1, sfx: 'star', opts: { step: 2 } }])), 1.6);
-  lines.push('OFFLINE, one full loop of each tune');
-  for (const id of dbg.tuneNames) {
-    const len = dbg.tuneLength(id);
-    const s = stats(await dbg.render(len, [{ t: 0, music: id }]));
-    check(`music ${id} ${len.toFixed(1)}s`, s);
-    lines.push(`  loudest moment at ${s.at.toFixed(2)} s`);
+  const musicRms = tunes.musicRms;
+
+  lines.push('');
+  lines.push('OFFLINE, vehicle voices: peak, RMS, length | energy <300 Hz, 300-2k, 2-5k, >5k, centroid');
+  for (const th of THEMES) {
+    for (const name of VOICED) {
+      for (let type = 0; type < 6; type++) {
+        for (const l of [2, 3]) {
+          const s = await one(`${th} ${name} ${KINDS[th][type]} ${l}`, name, th, { type, len: l }, MAX_DUR[name]);
+          // engines, bonks and rotors live in the lows and mids
+          if (name !== 'park' && s.bands && s.bands[0] + s.bands[1] < 0.6) problems.push(`${th} ${name} ${type} has too little below 2 kHz`);
+        }
+      }
+      await one(`${th} ${name} (no type)`, name, th, {}, MAX_DUR[name]);
+    }
+    for (let step = 0; step < 6; step++) {
+      const s = await one(`${th} board seat ${step}`, 'board', th, { type: 0, step }, 0.13);
+      if (s.peak > 0.24) problems.push(`${th} board seat ${step} is too loud`);
+    }
+    await one(`${th} board seat 3 + door`, 'board', th, { type: 0, step: 3, last: true }, 0.25);
+    await one(`${th} board seat 5 + door`, 'board', th, { type: 0, step: 5, last: true }, 0.25);
+    await one(`${th} tap`, 'tap', th, {}, MAX_DUR.tap);
+    await one(`${th} full`, 'full', th, {}, MAX_DUR.full);
   }
+
+  // Sirens: each alone, a road full of them, and one that nobody stops.
+  lines.push('');
+  lines.push('OFFLINE, sirens while driving (must stay under the music: rms ' + musicRms.toFixed(3) + ')');
+  const sirenNames = ['police', 'fire', 'ambulance'];
+  for (let type = 0; type < 3; type++) {
+    const s = stats(await dbg.render(3.2, [{ t: 1, siren: type, dur: 1.5 }]), true);
+    check(`siren ${sirenNames[type]} 1.5 s`, s, 1.75);
+    if (s.rms >= musicRms) problems.push(`siren ${sirenNames[type]} is louder than the music`);
+    if (s.peak > 0.07) problems.push(`siren ${sirenNames[type]} is too loud`);
+    const half = stats(await dbg.render(2.2, [{ t: 1, siren: type, dur: 0.5 }]));
+    check(`siren ${sirenNames[type]} 0.5 s`, half, 0.75);
+  }
+  const six = [];
+  for (let i = 0; i < 6; i++) six.push({ t: 1 + i * 0.013, siren: i % 3, dur: 1.5 });
+  const road = stats(await dbg.render(3.2, six), true);
+  check('six sirens at once', road, 1.85);
+  if (road.rms >= musicRms || road.peak > 0.12) problems.push('six sirens at once are too loud');
+  const forgotten = stats(await dbg.render(10.5, [{ t: 1, siren: 0 }]));
+  check('siren never stopped', forgotten, 8.4);
+  if (forgotten.dur < 7.9) problems.push('a siren that is never stopped ends too early');
+
+  lines.push('');
   lines.push('OFFLINE, pile-ups');
   const boards = [];
-  for (let i = 0; i < 10; i++) boards.push({ t: 1.5 + i * 0.09, sfx: 'board', opts: { step: i % 6 } });
+  for (let i = 0; i < 10; i++) boards.push({ t: 1.5 + i * 0.09, sfx: 'board', opts: { step: i % 6 }, theme: 'city' });
   check('10x board', stats(await dbg.render(4, boards)));
+  // The music in all pile-ups is the loudest pattern of the tune.
   check('busy moment', stats(await dbg.render(5, [
-    { t: 0, music: 'city' }, ...boards,
-    { t: 1.5, sfx: 'depart' }, { t: 1.6, sfx: 'park' }, { t: 1.7, sfx: 'go' }, { t: 1.9, sfx: 'coin' },
+    loud('city'), ...boards,
+    { t: 1.5, sfx: 'depart', theme: 'city' }, { t: 1.6, sfx: 'park', theme: 'city' }, { t: 1.7, sfx: 'go', theme: 'city' }, { t: 1.9, sfx: 'coin' },
     { t: 2.0, sfx: 'win' }, { t: 2.45, sfx: 'star', opts: { step: 2 } },
   ])));
-  const all = dbg.sfxNames.map((name) => ({ t: 1.5, sfx: name, opts: { step: 3 } }));
-  check('ALL 19 at once', stats(await dbg.render(5, [{ t: 0, music: 'city' }, ...all])));
-  check('ALL 19 x3 at once', stats(await dbg.render(5, [{ t: 0, music: 'animals' }, ...all, ...all, ...all])));
+  // As in the game: music, two vehicles pulling out, twelve figures hopping in at
+  // 85 ms (two vehicles of six, each ending with its door), one vehicle driving off.
+  for (const th of THEMES) {
+    for (const types of [[0, 3, 1], [2, 5, 4]]) {
+      const ev = [loud(th)];
+      ev.push({ t: 1.5, sfx: 'go', theme: th, opts: { type: types[0], len: 2 } });
+      ev.push({ t: 1.62, sfx: 'go', theme: th, opts: { type: types[1], len: 3 } });
+      for (let i = 0; i < 12; i++) {
+        ev.push({ t: 1.55 + i * 0.085, sfx: 'board', theme: th, opts: { type: types[2], step: i % 6, last: i % 6 === 5 } });
+      }
+      ev.push({ t: 1.9, sfx: 'depart', theme: th, opts: { type: types[2], len: 3 } });
+      // in the city, three emergency vehicles are on the road with their sirens
+      if (th === 'city') for (let type = 0; type < 3; type++) ev.push({ t: 1.45 + type * 0.1, siren: type, dur: 1.5 });
+      check(`game moment ${th} ${types.join('')}`, stats(await dbg.render(5, ev)));
+    }
+  }
+  const all = dbg.sfxNames.map((name) => ({ t: 1.5, sfx: name, opts: { step: 3 }, theme: 'city' }));
+  check('ALL 19 at once', stats(await dbg.render(5, [loud('city'), ...all])));
+  check('ALL 19 x3 at once', stats(await dbg.render(5, [loud('animals'), ...all, ...all, ...all])));
+  // Effects and sirens must stay on top of the music: compare with the loudest pattern.
+  lines.push('');
+  lines.push('OFFLINE, the loudest pattern of each tune by itself (2 s after its fade-in)');
+  for (const id of dbg.tuneNames) {
+    const d = (await dbg.render(3.2, [loud(id)])).getChannelData(0);
+    let peak = 0, sum = 0;
+    const a = Math.round(1.1 * 44100);
+    for (let i = a; i < d.length; i++) { const x = Math.abs(d[i]); if (x > peak) peak = x; sum += d[i] * d[i]; }
+    const rms = Math.sqrt(sum / (d.length - a));
+    lines.push(`${(id + ' pattern ' + (tunes.loudest[id] + 1)).padEnd(26)} peak ${peak.toFixed(3)}  rms ${rms.toFixed(3)}`);
+    if (rms > 0.045) problems.push(`music ${id}: its loudest pattern is too loud for background music`);
+  }
   return { worst, problems };
 }
 
-async function auto() {
+// Plays both tunes through once in real time and counts what the scheduler keeps alive.
+async function tunesLive() {
   const out = $('out');
   const res = $('result');
   const lines = [];
   res.className = '';
-  res.textContent = 'AUTO running...';
+  res.textContent = 'RUNNING...';
   try {
+    const problems = [];
     audio.setSfx(true);
     audio.setMusic(true);
     audio.unlock();
@@ -152,74 +520,52 @@ async function auto() {
     an.fftSize = 32768;
     dbg.output.connect(an);
     const data = new Float32Array(an.fftSize);
-    const phases = {};
-    let phase = 'effects';
-    let maxLive = 0;
+    let peak = 0;
+    let all = 0;
     const poll = () => {
       an.getFloatTimeDomainData(data);
-      let p = 0;
-      for (let i = 0; i < data.length; i++) { const a = Math.abs(data[i]); if (a > p) p = a; }
-      phases[phase] = Math.max(phases[phase] || 0, p);
-      maxLive = Math.max(maxLive, dbg.live);
+      for (let i = 0; i < data.length; i++) { const a = Math.abs(data[i]); if (a > peak) peak = a; }
     };
     const timer = setInterval(poll, 150);
-    const t0 = ctx.currentTime;
-
-    for (const name of dbg.sfxNames) { audio.sfx(name, { step: 1 }); await sleep(150); }
-    for (let i = 0; i < 6; i++) { audio.sfx('board', { step: i }); await sleep(90); }
-    await sleep(900);
-    poll(); phase = 'city';
-    audio.music('city');
-    await sleep(2600);
-    const playingCity = dbg.playing;
-    poll(); phase = 'animals';
-    audio.music('animals');
-    await sleep(2600);
-    const playingAnimals = dbg.playing;
-    poll(); phase = 'busy';
-    audio.sfx('depart'); audio.sfx('win'); audio.sfx('coin');
-    for (let i = 0; i < 10; i++) { audio.sfx('board', { step: i % 6 }); await sleep(90); }
-    await sleep(1200);
-    poll(); phase = 'stopped';
-    audio.setMusic(false);
-    await sleep(1200);
-    poll();
-    const afterStop = phases.stopped;
-    phases.stopped = 0;
-    await sleep(700);
-    poll();
+    await sleep(300);
+    lines.push('LIVE, each tune once through in real time');
+    for (const id of dbg.tuneNames) {
+      const len = dbg.tuneLength(id);
+      peak = 0;
+      dbg.startAtPattern(0);
+      audio.music(id);
+      dbg.resetLiveMax();
+      const t0 = ctx.currentTime;
+      res.textContent = `RUNNING... ${id} (${len.toFixed(0)} s)`;
+      await sleep((len + 3) * 1000);
+      const ran = ctx.currentTime - t0;
+      const most = dbg.liveMax;
+      const now = dbg.live;
+      // switch away without a pause, as the game does when the theme changes
+      const other = dbg.tuneNames.find((x) => x !== id);
+      audio.music(other);
+      const overlap = dbg.live;
+      await sleep(700);
+      const settled = dbg.live;
+      audio.music(null);
+      await sleep(700);
+      const left = dbg.live;
+      lines.push(`${id.padEnd(8)} ran ${ran.toFixed(1)} s  peak ${peak.toFixed(3)}  live sources: most ${most}, now ${now}, right after switching to ${other} ${overlap}, 0.7 s later ${settled}, after stopping ${left}`);
+      all = Math.max(all, peak);
+      if (!(peak > 0.02)) problems.push(`${id} is silent`);
+      if (peak >= 1) problems.push(`${id} clips`);
+      if (ran < len) problems.push(`${id}: the context ran only ${ran.toFixed(1)} s`);
+      if (most > 16) problems.push(`${id} keeps ${most} sources alive`);
+      if (left !== 0) problems.push(`${id}: ${left} sources still alive after stopping`);
+    }
     clearInterval(timer);
-    const liveEnd = dbg.live;
-    const tail = phases.stopped;
-    audio.setMusic(true);
-    audio.music(null);
     try { dbg.output.disconnect(an); } catch (e) { /* fine */ }
-
-    const peak = Math.max(phases.effects, phases.city, phases.animals, phases.busy);
-    lines.push('LIVE (AnalyserNode on the output)');
-    lines.push(`effects one by one  peak ${phases.effects.toFixed(3)}`);
-    lines.push(`music city          peak ${phases.city.toFixed(3)}  playing=${playingCity}`);
-    lines.push(`music animals       peak ${phases.animals.toFixed(3)}  playing=${playingAnimals}`);
-    lines.push(`music + pile-up     peak ${phases.busy.toFixed(3)}`);
-    lines.push(`after setMusic(off) fade ${afterStop.toFixed(3)}, then ${tail.toFixed(4)}`);
-    lines.push(`context ${ctx.state} ${ctx.sampleRate} Hz, ran ${(ctx.currentTime - t0).toFixed(1)} s`);
-    lines.push(`live sources: max ${maxLive}, at the end ${liveEnd}`);
-    lines.push('');
-
-    const off = await offline(lines);
-    const problems = off.problems.slice();
-    if (!(peak > 0)) problems.push('live output is silent');
-    if (peak >= 1) problems.push('live output clips');
-    if (!(phases.city > 0.005)) problems.push('city tune is silent');
-    if (!(phases.animals > 0.005)) problems.push('animals tune is silent');
-    if (tail > 0.002) problems.push('music did not stop');
-    if (liveEnd !== 0) problems.push('sources still live at the end: ' + liveEnd);
     if (problems.length) {
       res.className = 'bad';
-      res.textContent = `AUTO FAIL, peak=${peak.toFixed(3)}: ${problems.join('; ')}`;
+      res.textContent = `AUTO FAIL, tunes peak=${all.toFixed(3)}: ${problems.join('; ')}`;
     } else {
       res.className = 'ok';
-      res.textContent = `AUTO OK, peak=${peak.toFixed(3)} (offline worst ${off.worst.toFixed(3)})`;
+      res.textContent = `AUTO OK, tunes peak=${all.toFixed(3)}`;
     }
   } catch (e) {
     res.className = 'bad';
@@ -229,7 +575,217 @@ async function auto() {
   document.title = res.textContent;
 }
 
-if (new URLSearchParams(location.search).has('auto')) auto();
+async function auto(live) {
+  const out = $('out');
+  const res = $('result');
+  const lines = [];
+  res.className = '';
+  res.textContent = 'RUNNING...';
+  try {
+    const problems = [];
+    let peak = 0;
+    // the tunes first: the live part and the pile-ups use the loudest pattern of each
+    const tuneLines = [];
+    const tunes = await tuneTable(tuneLines);
+    problems.push(...tunes.problems);
+    if (live) {
+      audio.setSfx(true);
+      audio.setMusic(true);
+      audio.setTheme('city');
+      audio.unlock();
+      const ctx = dbg.ctx;
+      if (!ctx) throw new Error('no AudioContext was created');
+      const an = ctx.createAnalyser();
+      an.fftSize = 32768;
+      dbg.output.connect(an);
+      const data = new Float32Array(an.fftSize);
+      const phases = {};
+      let phase = 'effects';
+      let maxLive = 0;
+      const poll = () => {
+        an.getFloatTimeDomainData(data);
+        let p = 0;
+        for (let i = 0; i < data.length; i++) { const a = Math.abs(data[i]); if (a > p) p = a; }
+        phases[phase] = Math.max(phases[phase] || 0, p);
+        maxLive = Math.max(maxLive, dbg.live);
+      };
+      const timer = setInterval(poll, 150);
+      const t0 = ctx.currentTime;
+      // Plays an effect and notes it when nothing was started (dropped or broken).
+      let played = 0;
+      const play = (name, opts) => {
+        const before = dbg.live;
+        audio.sfx(name, opts);
+        played++;
+        if (!(dbg.live > before)) problems.push(`${dbg.theme} ${name} ${JSON.stringify(opts || {})} did not start`);
+      };
+
+      for (const name of dbg.sfxNames) { audio.sfx(name, { step: 1 }); await sleep(150); }
+      for (let i = 0; i < 6; i++) { audio.sfx('board', { step: i }); await sleep(90); }
+      await sleep(900);
+
+      // every reworked effect, for every kind, in both themes
+      poll(); phase = 'voices';
+      for (const th of THEMES) {
+        audio.setTheme(th);
+        if (dbg.theme !== th) problems.push('setTheme(' + th + ') did not take');
+        play('tap'); await sleep(120);
+        play('full'); await sleep(350);
+        for (let type = 0; type < 6; type++) {
+          const l = type % 2 ? 3 : 2;
+          const seats = l === 3 ? 6 : 4;
+          play('go', { type, len: l }); await sleep(320);
+          play('park', { type, len: l }); await sleep(200);
+          for (let i = 0; i < seats; i++) { play('board', { type, step: i, last: i === seats - 1 }); await sleep(85); }
+          play('depart', { type, len: l }); await sleep(460);
+          play('bump', { type, len: l }); await sleep(230);
+          play('lift', { type, len: l }); await sleep(520);
+        }
+        await sleep(700);
+      }
+      // same seat, two vehicles, same instant: both play; the very same event again does not
+      const l0 = dbg.live;
+      audio.sfx('board', { type: 1, step: 2 });
+      const l1 = dbg.live;
+      audio.sfx('board', { type: 4, step: 2 });
+      const l2 = dbg.live;
+      audio.sfx('board', { type: 4, step: 2 });
+      const l3 = dbg.live;
+      if (!(l1 > l0 && l2 > l1)) problems.push('two vehicles filling the same seat at once: one was dropped');
+      if (l3 !== l2) problems.push('an identical effect in the same instant was not de-duplicated');
+      audio.setTheme('nonsense');
+      if (dbg.theme !== 'city') problems.push('unknown theme should behave as city');
+      await sleep(900);
+
+      // sirens: one per emergency kind, quiet, stoppable, nothing for the other kinds
+      poll(); phase = 'sirens';
+      const quiet = dbg.live;
+      for (let type = 0; type < 3; type++) {
+        const stop = audio.siren(type);
+        if (typeof stop !== 'function' || dbg.sirens !== 1) problems.push(`siren ${type} did not start`);
+        await sleep(450);
+        stop(); stop();
+        if (dbg.sirens !== 0) problems.push(`siren ${type} did not stop`);
+        await sleep(200);
+      }
+      for (const type of [3, 4, 5, -1, 6, 1.5, undefined, null, '0']) {
+        const stop = audio.siren(type);
+        if (typeof stop !== 'function') problems.push(`siren(${type}) did not return a function`);
+        else stop();
+        if (dbg.sirens !== 0) problems.push(`siren(${type}) should start nothing`);
+      }
+      audio.setTheme('animals');
+      for (let type = 0; type < 6; type++) { audio.siren(type)(); if (dbg.sirens !== 0) problems.push('the animals have no sirens'); }
+      audio.setTheme('city');
+      for (let i = 0; i < 8; i++) audio.siren(i % 3);
+      const many = dbg.sirens;
+      if (many !== 6) problems.push('expected at most 6 sirens at once, got ' + many);
+      await sleep(700);
+      poll();
+      audio.sirensOff();
+      if (dbg.sirens !== 0) problems.push('sirensOff left sirens running');
+      await sleep(250);
+      audio.siren(0); audio.siren(2);
+      await sleep(150);
+      audio.setSfx(false);
+      if (dbg.sirens !== 0) problems.push('setSfx(false) left sirens running');
+      if (typeof audio.siren(1) !== 'function' || dbg.sirens !== 0) problems.push('siren with effects off should start nothing');
+      audio.setSfx(true);
+      await sleep(350);
+      if (dbg.live !== quiet) problems.push(`sirens left ${dbg.live - quiet} sources behind`);
+      await sleep(500);
+
+      // Music: each tune from its loudest pattern, then straight over to the other one.
+      poll(); phase = 'city';
+      if (dbg.live !== 0) problems.push(`${dbg.live} sources alive before the music`);
+      dbg.startAtPattern(tunes.loudest.city);
+      dbg.resetLiveMax();
+      audio.music('city');
+      await sleep(1300);
+      audio.setTheme('animals');
+      await sleep(2300);
+      const playingCity = dbg.playing;
+      const liveCity = dbg.liveMax;
+      if (playingCity !== 'city') problems.push('setTheme changed the music');
+      audio.setTheme('city');
+      poll(); phase = 'animals';
+      dbg.startAtPattern(tunes.loudest.animals);
+      audio.music('animals');
+      const liveSwitch = dbg.live;
+      await sleep(600);
+      // the city tune has faded and ended by now: only the animals tune is alive
+      dbg.resetLiveMax();
+      await sleep(3000);
+      const playingAnimals = dbg.playing;
+      const liveAnimals = dbg.liveMax;
+      dbg.startAtPattern(0);
+      poll(); phase = 'busy';
+      audio.sfx('depart', { type: 1, len: 3 }); audio.sfx('win'); audio.sfx('coin'); audio.sfx('go', { type: 0, len: 2 });
+      for (let i = 0; i < 10; i++) { audio.sfx('board', { type: 2, step: i % 6, last: i % 6 === 5 }); await sleep(90); }
+      await sleep(1200);
+      poll(); phase = 'stopped';
+      audio.setMusic(false);
+      await sleep(1200);
+      poll();
+      const afterStop = phases.stopped;
+      phases.stopped = 0;
+      await sleep(700);
+      poll();
+      clearInterval(timer);
+      const liveEnd = dbg.live;
+      const tail = phases.stopped;
+      audio.setMusic(true);
+      audio.music(null);
+      try { dbg.output.disconnect(an); } catch (e) { /* fine */ }
+
+      peak = Math.max(phases.effects, phases.voices, phases.sirens, phases.city, phases.animals, phases.busy);
+      lines.push('LIVE (AnalyserNode on the output)');
+      lines.push(`effects one by one  peak ${phases.effects.toFixed(3)}`);
+      lines.push(`vehicle voices      peak ${phases.voices.toFixed(3)}  (${played} effects, both themes, every kind)`);
+      lines.push(`sirens              peak ${phases.sirens.toFixed(3)}  (one by one, then ${many} at once)`);
+      if (!(phases.sirens > 0.003)) problems.push('sirens are silent');
+      if (phases.sirens > 0.12) problems.push('sirens are too loud');
+      lines.push(`music city          peak ${phases.city.toFixed(3)}  playing=${playingCity}  from pattern ${tunes.loudest.city + 1}, most live sources ${liveCity}`);
+      lines.push(`music animals       peak ${phases.animals.toFixed(3)}  playing=${playingAnimals}  from pattern ${tunes.loudest.animals + 1}, most live sources ${liveAnimals} (${liveSwitch} at the switch)`);
+      if (liveCity > 16 || liveAnimals > 16) problems.push('the music keeps too many sources alive');
+      lines.push(`music + pile-up     peak ${phases.busy.toFixed(3)}`);
+      lines.push(`after setMusic(off) fade ${afterStop.toFixed(3)}, then ${tail.toFixed(4)}`);
+      lines.push(`context ${ctx.state} ${ctx.sampleRate} Hz, ran ${(ctx.currentTime - t0).toFixed(1)} s`);
+      lines.push(`live sources: max ${maxLive}, at the end ${liveEnd}`);
+      lines.push('');
+      if (!(peak > 0)) problems.push('live output is silent');
+      if (peak >= 1) problems.push('live output clips');
+      if (!(phases.voices > 0.05)) problems.push('vehicle voices are silent');
+      if (!(phases.city > 0.005)) problems.push('city tune is silent');
+      if (!(phases.animals > 0.005)) problems.push('animals tune is silent');
+      if (tail > 0.002) problems.push('music did not stop');
+      if (liveEnd !== 0) problems.push('sources still live at the end: ' + liveEnd);
+    }
+
+    audio.setTheme(theme);
+    lines.push(...tuneLines);
+    const off = await offline(lines, tunes);
+    problems.push(...off.problems);
+    const what = live ? `peak=${peak.toFixed(3)}` : 'offline only';
+    if (problems.length) {
+      res.className = 'bad';
+      res.textContent = `AUTO FAIL, ${what}: ${problems.join('; ')}`;
+    } else {
+      res.className = 'ok';
+      res.textContent = `AUTO OK, ${what} (offline worst ${off.worst.toFixed(3)})`;
+    }
+  } catch (e) {
+    res.className = 'bad';
+    res.textContent = 'AUTO ERROR: ' + (e && e.stack ? e.stack : e);
+  }
+  out.textContent = lines.join('\n');
+  document.title = res.textContent;
+}
+
+const query = new URLSearchParams(location.search);
+if (query.has('auto')) auto(true);
+else if (query.has('offline')) auto(false);
+else if (query.has('tunes')) tunesLive();
 </script>
 </body>
 </html>
