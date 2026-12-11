@@ -16,6 +16,7 @@ const FILES = [
   'js/art.js',
   'js/audio.js',
   'js/board.js',
+  'js/traffic.js',
   'js/game.js',
   'js/core/rng.js',
   'js/core/model.js',

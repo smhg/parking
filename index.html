@@ -52,6 +52,11 @@
 
     <div class="overlay" id="overlay" hidden><div class="panel" id="panel"></div></div>
     <div class="confetti" id="confetti" aria-hidden="true"></div>
+    <!-- shown by the stylesheet on a tablet or phone that is held sideways: the game is played upright -->
+    <div class="turn" id="turn">
+      <svg viewBox="0 0 120 120" aria-hidden="true"><rect x="38" y="16" width="44" height="72" rx="8" fill="#fff" stroke="#2b2d42" stroke-width="6"/><circle cx="60" cy="78" r="3.5" fill="#2b2d42"/><path d="M22 96a46 46 0 0 0 76 0" fill="none" stroke="#2b2d42" stroke-width="6" stroke-linecap="round"/><path d="M98 96l-1-16M98 96l-15 3" fill="none" stroke="#2b2d42" stroke-width="6" stroke-linecap="round"/></svg>
+      <p data-t="turn"></p>
+    </div>
   </main>
   <script type="module" src="js/main.js"></script>
 </body>

@@ -1,0 +1,16 @@
+{
+  "url": "index.html?debug",
+  "size": [800, 1280],
+  "steps": [
+    { "eval": "[screen.width, screen.height, IN.lotCap]", "log": "screen and lot-size cap" },
+    { "eval": "IN.save.seen = { tut1: 1, tut2: 1, tut3: 1, mystery: 1 }; window.probe = { min: 99, maxOnRoad: 0, waited: 0, stop: false }; (function watch() { const cars = IN.view.traffic.cars; probe.maxOnRoad = Math.max(probe.maxOnRoad, cars.length); for (let i = 0; i < cars.length; i++) { probe.waited = Math.max(probe.waited, cars[i].wait); for (let j = i + 1; j < cars.length; j++) { const a = cars[i], b = cars[j]; if ((a.d === 0 && a.kind === 'in') || (b.d === 0 && b.kind === 'in')) continue; probe.min = Math.min(probe.min, IN.view.traffic.room(a.cur, b.cur)); } } if (!probe.stop) requestAnimationFrame(watch); })(); 1" },
+    { "eval": "(async () => { const g = IN.game; const sl = (ms) => new Promise(r => setTimeout(r, ms)); const out = []; for (const [d, n] of [['easy', 12], ['normal', 30], ['hard', 20], ['hard', 40]]) { IN.startLevel(d, n); await sl(300); const t0 = performance.now(); let steps = 0; while (!g.over && steps++ < 3000) { const r = IN.solve(g.s); if (r.solvable && r.path.length && g.s.dock.includes(null)) g.tap(r.path[0]); await sl(60); } await sl(1500); out.push(d + n + ' ' + g.level.cols + 'x' + g.level.rows + ' ' + g.level.vehicles.length + ' vehicles: ' + (document.querySelector('.panel-win') ? 'win' : 'NO WIN') + ' in ' + Math.round((performance.now() - t0) / 1000) + ' s'); } return out; })()", "log": "fast play" },
+    { "eval": "probe.stop = true; ['closest two moving vehicles came (units, negative = overlap): ' + probe.min.toFixed(1), 'vehicles that had to squeeze through: ' + IN.view.traffic.squeezes, 'longest wait (s): ' + probe.waited.toFixed(1), 'most vehicles on the road at once: ' + probe.maxOnRoad]", "log": "traffic" },
+    { "eval": "IN.startLevel('hard', 40)" },
+    { "wait": 400 },
+    { "eval": "(async () => { const g = IN.game; for (let i = 0; i < 4; i++) { const r = IN.solve(g.s); if (g.s.dock.includes(null)) g.tap(r.path[0]); await new Promise(r => setTimeout(r, 140)); } })()" },
+    { "wait": 250, "shot": "traffic-1.png" },
+    { "wait": 350, "shot": "traffic-2.png" },
+    { "wait": 400, "shot": "traffic-3.png" }
+  ]
+}

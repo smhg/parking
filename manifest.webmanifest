@@ -7,7 +7,7 @@
   "scope": "./",
   "display": "fullscreen",
   "display_override": ["fullscreen", "standalone"],
-  "orientation": "any",
+  "orientation": "portrait",
   "background_color": "#cde6f6",
   "theme_color": "#8fd3f4",
   "categories": ["games", "kids"],

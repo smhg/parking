@@ -4,9 +4,9 @@ import { t, setLang, getLang, guessLang, applyTexts, LANGS } from './i18n.js';
 import { ICON } from './icons.js';
 import { installTheme, liftSvg } from './art.js';
 import { audio } from './audio.js';
-import { BoardView } from './board.js';
+import { BoardView, deviceCap } from './board.js';
 import { Game } from './game.js';
-import { makeLevel, DIFFS } from './core/generator.js';
+import { makeLevel, DIFFS, LADDER } from './core/generator.js';
 import { solve } from './core/solver.js';
 import city from './themes/city.js';
 import animals from './themes/animals.js';
@@ -50,6 +50,7 @@ function applyTheme(id) {
   $('#hero').innerHTML = th.hero || '';
   $('#theme-icon').innerHTML = `<svg viewBox="0 0 100 100">${th.icon || ''}</svg>`;
   $('meta[name="theme-color"]').content = th.palette.bg;
+  audio.setTheme?.(id);
   audio.music(id);
   renderBoosters();
 }
@@ -97,8 +98,12 @@ const game = new Game(view, {
   buzz,
 });
 
+// ?cap=7 pretends to be a device that can show lots up to ladder step 7 (for testing)
+const capParam = new URLSearchParams(location.search).get('cap');
+const lotCap = deviceCap(LADDER, capParam === null ? undefined : Number(capParam));
+
 function startLevel(diff, n) {
-  const level = makeLevel(diff, n);
+  const level = makeLevel(diff, n, lotCap);
   current = { diff, n, level };
   save.diff = diff;
   persist();
@@ -389,5 +394,5 @@ if ('serviceWorker' in navigator && (!local || location.search.includes('sw'))) 
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 if (location.search.includes('debug')) {
-  window.IN = { game, view, save, persist, makeLevel, solve, startLevel, showWin, showStuck, show, applyTheme };
+  window.IN = { game, view, save, persist, makeLevel, solve, startLevel, showWin, showStuck, show, applyTheme, lotCap };
 }

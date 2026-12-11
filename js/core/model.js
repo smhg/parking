@@ -78,12 +78,19 @@ export const lotIds = (s) => { const out = []; for (let i = 0; i < s.lot.length;
 export const exitable = (s) => lotIds(s).filter((id) => pathInfo(s, id).exit);
 
 // Drive a vehicle out to a bay. force = the lift booster (ignores blockers).
-export function tapVehicle(s, id, force = false) {
+// pick(freeBays) may choose which free bay it takes; which bay it is makes no difference to the rules.
+export function tapVehicle(s, id, force = false, pick = null) {
   if (!s.lot[id]) return { ok: false, reason: 'gone' };
   const info = pathInfo(s, id);
   if (!info.exit && !force) return { ok: false, reason: 'blocked', free: info.free, blocker: info.blocker };
-  const slot = freeSlot(s);
+  let slot = freeSlot(s);
   if (slot === -1) return { ok: false, reason: 'full' };
+  if (pick) {
+    const free = [];
+    s.dock.forEach((d, k) => { if (d === null) free.push(k); });
+    const want = pick(free);
+    if (free.includes(want)) slot = want;
+  }
   s.lot[id] = false;
   for (const [x, y] of cellsOf(s.L.vehicles[id])) s.grid[y * s.L.cols + x] = -1;
   s.dock[slot] = id;

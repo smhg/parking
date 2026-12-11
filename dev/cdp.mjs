@@ -41,7 +41,7 @@ ws.addEventListener('message', (ev) => {
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 await send('Runtime.enable');
 await send('Log.enable');
-const setSize = (sw, sh) => send('Emulation.setDeviceMetricsOverride', { width: sw, height: sh, deviceScaleFactor: 1, mobile: false });
+const setSize = (sw, sh) => send('Emulation.setDeviceMetricsOverride', { width: sw, height: sh, screenWidth: sw, screenHeight: sh, deviceScaleFactor: 1, mobile: false });
 await setSize(w, h);
 const url = script.url.startsWith('http') ? script.url : 'file://' + join(root, script.url);
 await send('Page.navigate', { url });

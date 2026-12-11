@@ -1,4 +1,4 @@
-// node dev/test-core.mjs [levels=60]
+// node dev/test-core.mjs [levels=60] [cap]      cap = highest lot-size step (0..12), default: no cap
 // Generates levels of every track, checks them, solves them, and estimates how hard they are by letting
 // simple "players" play them many times without boosters.
 import { makeLevel, DIFFS } from '../js/core/generator.js';
@@ -7,6 +7,7 @@ import { solve } from '../js/core/solver.js';
 import { makeRng } from '../js/core/rng.js';
 
 const N = Number(process.argv[2] || 60);
+const CAP = process.argv[3] === undefined ? undefined : Number(process.argv[3]); // highest lot-size step, as on a small device
 let failures = 0;
 const fail = (msg) => { failures++; console.log('FAIL', msg); };
 
@@ -79,12 +80,17 @@ function hintCheck(level, rng) {
 
 for (const diff of DIFFS) {
   console.log(`\n== ${diff} ==`);
-  console.log('lvl grid  veh ppl typ slot open myst nodes  win%careful win%sloppy  hint(unknown/asked maxNodes)');
+  console.log('lvl grid  veh ppl typ slot open myst nodes  win%careful win%sloppy  hint(unknown/asked maxNodes)  fill% gen-ms solve-ms');
   for (let n = 1; n <= N; n++) {
-    const level = makeLevel(diff, n);
+    const t0 = performance.now();
+    const level = makeLevel(diff, n, CAP);
+    const genMs = performance.now() - t0;
     if (!level) { fail(`${diff} ${n}: no level`); continue; }
     check(level);
+    const t1 = performance.now();
     const r = solve(newState(level));
+    const solveMs = performance.now() - t1;
+    const fill = Math.round((100 * level.vehicles.reduce((t, v) => t + v.len, 0)) / (level.cols * level.rows));
     if (!r.solvable) fail(`${diff} ${n}: solver says ${r.solvable}`);
     const rng = makeRng(n * 7919 + diff.length);
     let w1 = 0, w2 = 0;
@@ -99,7 +105,8 @@ for (const diff of DIFFS) {
         String(level.queue.length).padStart(3), String(new Set(level.queue).size).padStart(3), String(level.slots).padStart(4),
         String(open).padStart(4), String(level.vehicles.filter((v) => v.mystery).length).padStart(4), String(r.nodes).padStart(5),
         String(Math.round((100 * w1) / G)).padStart(8), String(Math.round((100 * w2) / G)).padStart(11),
-        `   ${h.unknown}/${h.total} ${h.maxNodes}`, level.hard ? ' *' : '',
+        `   ${h.unknown}/${h.total} ${h.maxNodes}`.padEnd(16), String(fill).padStart(4), String(Math.round(genMs)).padStart(6),
+        String(Math.round(solveMs)).padStart(6), level.hard ? ' *' : '',
       );
     }
   }

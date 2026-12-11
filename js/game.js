@@ -76,6 +76,7 @@ export class Game {
     clearTimeout(this.idleTimer);
     clearTimeout(this.stuckTimer);
     this.view.cancelAll();
+    audio.sirensOff?.();
   }
 
   // ---------- moves ----------
@@ -85,16 +86,16 @@ export class Game {
     const armed = this.liftArmed;
     const before = M.clone(this.s);
     let lifted = false;
-    let r = M.tapVehicle(this.s, id, false);
+    let r = M.tapVehicle(this.s, id, false, (free) => this.view.pickBay(v, free, false));
     if (!r.ok && r.reason === 'blocked' && armed) {
       if (M.freeSlot(this.s) === -1) r = { ok: false, reason: 'full' };
       else if (!this.hooks.take('lift')) { this.setLift(false); return; }
-      else { r = M.tapVehicle(this.s, id, true); lifted = r.ok; if (lifted) this.used.lift++; }
+      else { r = M.tapVehicle(this.s, id, true, (free) => this.view.pickBay(v, free, true)); lifted = r.ok; if (lifted) this.used.lift++; }
     }
     if (armed) this.setLift(false);
     this.touch();
     if (!r.ok) {
-      if (r.reason === 'blocked') { audio.sfx('bump'); this.hooks.buzz([12, 40, 12]); this.view.bump(v, r.free, r.blocker); }
+      if (r.reason === 'blocked') { audio.sfx('bump', { type: this.s.revealed[id] ? v.type : undefined, len: v.len }); this.hooks.buzz([12, 40, 12]); this.view.bump(v, r.free, r.blocker); }
       if (r.reason === 'full') { audio.sfx('full'); this.hooks.buzz(30); this.view.nope(); this.hooks.onToast('toastFull'); }
       return;
     }
@@ -105,7 +106,8 @@ export class Game {
     this.hinted = null;
     this.hooks.onMove();
     if (!before.revealed[id]) this.view.reveal(v); // a mystery vehicle taken out with the lift
-    audio.sfx(lifted ? 'lift' : 'go');
+    const voice = { type: v.type, len: v.len };
+    audio.sfx(lifted ? 'lift' : 'go', voice);
     this.hooks.buzz(10);
     const gen = this.gen;
     const reveals = M.revealable(this.s);
@@ -117,10 +119,12 @@ export class Game {
         for (const rid of reveals) this.view.reveal(this.level.vehicles[rid]);
       });
     }
+    const quiet = lifted ? null : audio.siren?.(v.type); // police, fire engine and ambulance drive with their siren on
     const ok = await this.view.exit(v, r.slot, lifted);
+    quiet?.();
     if (!ok || gen !== this.gen) return;
     M.arrive(this.s, id);
-    audio.sfx('park');
+    audio.sfx('park', voice);
     this.pump();
   }
 
@@ -134,7 +138,7 @@ export class Game {
       if (!b) break;
       const v = this.level.vehicles[b.id];
       const slot = this.s.dock.indexOf(b.id);
-      audio.sfx('board', { step: b.seat });
+      audio.sfx('board', { type: b.type, step: b.seat, last: b.full });
       const flight = this.view.boardPerson(this.s, v, slot, b.seat);
       (this.flights[b.id] = this.flights[b.id] || []).push(flight);
       if (b.full) this.leave(b.id, gen);
@@ -152,8 +156,9 @@ export class Game {
     if (gen !== this.gen) return;
     delete this.flights[id];
     const slot = M.depart(this.s, id);
-    audio.sfx('depart');
-    this.view.depart(this.level.vehicles[id], slot);
+    audio.sfx('depart', { type: this.level.vehicles[id].type, len: this.level.vehicles[id].len });
+    const quiet = audio.siren?.(this.level.vehicles[id].type);
+    this.view.depart(this.level.vehicles[id], slot).then(() => quiet?.());
     this.pump();
     this.checkEnd();
   }

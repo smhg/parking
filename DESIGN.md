@@ -14,12 +14,24 @@ progress in `localStorage`. Game text in Dutch and Hungarian.
 - Languages: Dutch + Hungarian, switch in the settings, first start follows the tablet language.
 - Three difficulty tracks (easy / normal / hard), each with its own level series and progress.
 - Name: "Instappen!" (Hungarian title "Beszállás!").
+- A lot more vehicles on later levels: the lot grows from 4x4 up to 12x11, never with cells smaller
+  than 48 CSS px (the usual minimum touch size) on the device it is played on.
+- Upright (portrait) only: the line of people and the row of bays run left to right, the easiest
+  direction for eyes to scan. The installed app is locked upright; a tablet held sideways in the
+  browser is asked to turn; a desktop window shows the upright playfield in the middle.
+- Vehicles see each other: one-way road, they queue behind each other and wait for a gap.
+- Sounds are vehicle sounds per kind (engine, horn, brake, door), with a quiet siren while police,
+  fire engine and ambulance drive. Sam found the first set "a bit silly" and the taps, drives and
+  boarding "too boring"; the win/star/coin sounds were fine and are unchanged.
+- The road is asphalt with one dashed line round the lot (Sam did not want arrows); bays are painted
+  on the asphalt with numbers, closed bays have a barrier.
 
 ## Rules
 
 - A vehicle covers 2 or 3 cells and only drives forwards. It holds 2 figures per cell (4 or 6).
-- Tapping a vehicle with a clear path sends it to the first free bay. If it is blocked it bumps
-  forward and back. If no bay is free the bays shake.
+- Tapping a vehicle with a clear path sends it to a free bay (which one is the view's choice, see
+  Traffic; it makes no difference to the rules). If it is blocked it bumps forward and back. If no
+  bay is free the bays shake.
 - The first figure in the queue boards the vehicle of its type that was driven out earliest and
   still has a free seat (if that one is still on its way, the queue waits). So the outcome never
   depends on animation timing.
@@ -61,12 +73,20 @@ construction:
    random one) plays the candidate 60 times; candidates are re-rolled until its win rate falls in the
    track's band, which keeps the difficulty curve even.
 
-`params()` holds the curve per track (lot size, density, number of types, bays, window, how mixed
-the queue is, how many vehicles point the long way, share of mystery vehicles). Easy: 4x4 to 6x6,
-2 to 4 types, 5 bays. Normal: 5x5 to 7x7, 3 to 5 types, 5 then 4 bays. Hard: 6x6 to 8x7, 4 to 6
-types, 4 bays. Levels go on forever; the curve flattens after level 40.
+`params()` holds the curve per track (density, number of types, bays, window, how mixed the queue
+is, how many vehicles point the long way, share of mystery vehicles): easy 2 to 4 types and 5 bays,
+normal 3 to 5 types and 5 then 4 bays, hard 4 to 6 types and 4 bays. The lot is filled to 60-95 %.
 
-**`GEN_VERSION` must not change** once the children have progress: it would change every level.
+Lot size comes from `LADDER` (4x4, 5x4, 5x5, ... 8x8, 9x8, 10x9, 11x10, 12x11) and `CLIMB` (from
+which level a track uses which step: easy starts at 4x4 and reaches 12x11 at level 85, normal starts
+at 5x5 and reaches it at 56, hard starts at 6x6 and reaches it at 36; about 55 vehicles there).
+`deviceCap()` in `board.js` stops the ladder at the largest lot whose cells are still 48 CSS px on
+this screen held upright (never below 6x6). So **the same level number can be a smaller lot on a
+smaller device**: an 800x1280 tablet gets everything, a 412x880 phone stops at 6x6. `?cap=7` in
+the URL pretends to be such a device. Levels go on forever; the curve flattens after the last step.
+
+**`GEN_VERSION` and the ladder must not change** once the children have progress: it would change
+every level.
 
 `js/core/solver.js` is a depth-first search with a dead-position memo; it drives the hint booster and
 the tests.
@@ -78,7 +98,8 @@ the tests.
 | `index.html`, `css/style.css` | the two screens (home, game), panels, all styling |
 | `js/main.js` | screens, panels, saving, booster stock, win/stuck dialogs, service worker registration |
 | `js/game.js` | one level being played: rules to animations, boosters, stars |
-| `js/board.js` | draws the playfield and plays animations (Web Animations API) |
+| `js/board.js` | draws the playfield (scenery, bays, lot floor), plans the drives, plays the other animations |
+| `js/traffic.js` | moves the driving vehicles frame by frame so that they never drive through each other |
 | `js/core/model.js` | the rules, pure data in and out |
 | `js/core/generator.js`, `solver.js`, `rng.js` | levels, hints, seeded random numbers |
 | `js/art.js` | turns a theme into SVG `<symbol>`s and CSS colour variables |
@@ -87,9 +108,25 @@ the tests.
 | `js/i18n.js`, `js/icons.js`, `js/store.js` | texts (nl/hu), interface icons, saved data |
 | `sw.js`, `manifest.webmanifest`, `icons/` | offline support and installation |
 
-Layout: everything is positioned in "portrait units" (720 x 1100: pavement, bays, road, lot). On a
-wide screen the same layout is mirrored over its diagonal (`pt()` and `ang()` in `board.js`), so the
-pavement is on the left and the lot on the right. Rotating the tablet redraws from the rules state.
+Layout: everything is positioned in playfield units (720 x 1100: pavement, bays, road, lot), scaled
+as a whole. The sideways layout that mirrored this over its diagonal still exists in `pt()`, `ang()`
+and `spot()` but is switched off in `fit()` (see the decisions above).
+
+Traffic (`js/traffic.js`, planned in `BoardView.exit()` / `depart()`): the road is a one-way loop,
+up the left of the lot, along the bays to the right, down the right side and back along the bottom;
+full vehicles back out of their bay and leave to the right. A vehicle that leaves the lot at the top
+takes the nearest free bay further along, or goes once round the lot. Each vehicle follows its own
+track and is a capsule shape for the checks. Three rules keep them apart:
+
+- following: no move that brings it closer than 6 units to another vehicle, so they queue up;
+- manoeuvres (out of the lot onto the road, every turn until the tail is round it, into the bay,
+  backing out of a bay) are reserved as a whole before they start, and the others stop short of a
+  reserved piece; a vehicle waits in its parking spot (it shivers: engine running) until its way
+  onto the road is free;
+- a vehicle bound for a bay that is still being left waits outside the leaver's way.
+
+Vehicles still parked in the lot are no obstacle for vehicles on the road. If a vehicle were stuck
+for 5 s it squeezes through (safety net; `dev/tests/traffic.json` counts these: 0).
 
 The rules state always matches the screen: a figure boards in the rules when its hop starts, a bay is
 freed when its full vehicle starts to leave. `Game.gen` is bumped on undo/restart/redraw so that
@@ -108,10 +145,14 @@ node dev/cdp.mjs dev/tests/smoke.json   # headless Chrome run; screenshots land 
 ```
 
 - `?debug` exposes `window.IN` (`IN.startLevel('hard', 30)`, `IN.game.autoplay()`, `IN.save`, ...).
-- `dev/tests/*.json`: `smoke` (home, level 1, autoplay a level), `tour` (landscape, rotation, hint,
+- `node dev/test-core.mjs 40 7` checks the levels as a small device gets them (ladder capped at 7).
+- `dev/tests/*.json`: `smoke` (home, level 1, autoplay a level), `tour` (window resizes, hint,
   stuck dialog, boosters, menus, Hungarian), `soak` (five levels with undo and redraws fired at
-  intervals), `fixes` (undo after an extra bay, lift on a mystery vehicle, rotation right after a
-  win), `sizes` (phone and iPad screenshots), `pwa` (needs `python3 -m http.server 8377`: caching,
+  intervals), `fixes` (undo after an extra bay, lift on a mystery vehicle, redraw right after a
+  win), `traffic` (four levels tapped as fast as possible: closest approach of two moving vehicles,
+  longest wait, vehicles that had to squeeze through), `jam` (stops at the first stuck vehicles and
+  prints who waits for whom), `look` (screenshots of road, bays and lot floor, largest lot), `sizes`
+  (phone and iPad screenshots), `pwa` (needs `python3 -m http.server 8377`: caching,
   installability, offline reload).
 - `dev/preview.html?theme=<id>` shows all art of a theme; `dev/audio-test.html` has a button per
   sound; `dev/icon.html` renders the app icons (see the comment in the file).

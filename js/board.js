@@ -5,16 +5,61 @@
 // so the pavement is on the left and the lot on the right; pt() and ang() do that mapping in one place.
 import { DIRS, capacity, isHorizontal, MAX_EXTRA_SLOTS } from './core/model.js';
 import { vehicleSvg, personSvg, liftSvg, theme } from './art.js';
+import { Traffic } from './traffic.js';
+import { makeRng, hashSeed } from './core/rng.js';
 
 const PW = 720, PH = 1100;
 const WALK_H = 146;
-const BAY = { pitch: 100, w: 88, top: 156, h: 264, vehTop: 166, cell: 74, pipsY: 404 };
-const LANE = { top: 462, left: 35, right: 685, bottom: 1068 };
-const LOT = { x: 72, y: 508, w: 576, h: 526 };
-const PERSON = { w: 44, h: 58 };
-const SPEED = 1250; // units per second
+const BAY = { pitch: 100, w: 88, top: 156, h: 240, vehTop: 164, cell: 66, pipsY: 379 };
+const ROAD_Y = 404; // the road starts here; everything below it is asphalt
+const LANE = { top: 438, left: 35, right: 685, bottom: 1068 };
+const LOT = { x: 72, y: 484, w: 576, h: 550 };
+const MIN_TOUCH = 48; // CSS px: the smallest side a tappable thing should have (Android/Material guideline)
 
-const lerp = (a, b, t) => a + (b - a) * t;
+// Small things on the floor of the lot, drawn for a cell of 100 around 0,0. They show up as the lot empties.
+const PUDDLE = '<path d="M-26-6c4-14 22-16 32-8 12-4 22 6 16 16-4 10-20 12-30 8-12 4-22-4-18-16z" fill="#bfe3ff" opacity=".45"/><path d="M-12-4c4-4 10-5 15-3" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".6"/>';
+const LEAVES = '<g opacity=".8"><path d="M-14 6c0-10 8-16 16-16 0 10-6 16-16 16z" fill="#7cb86a"/><path d="M6 14c-4-8 0-16 8-20 4 8 0 16-8 20z" fill="#e0a84a"/><path d="M-8-12c6-4 12-2 16 4-6 4-12 2-16-4z" fill="#c9783e"/></g>';
+// A closed bay: a red and white barrier between two cones.
+const CONE = '<path d="M-9 12h18l-6-22h-6z" fill="#ff8a1e" stroke="var(--outline)" stroke-width="2.5" stroke-linejoin="round"/><path d="M-6.3 2h12.6l-1.4-5h-9.8z" fill="#fff"/><rect x="-12" y="11" width="24" height="5" rx="2" fill="#ff8a1e" stroke="var(--outline)" stroke-width="2.5"/>';
+const GATE = `<svg viewBox="0 0 88 44"><defs><clipPath id="gatebar"><rect x="12" y="10" width="64" height="15" rx="5"/></clipPath></defs>
+<rect x="12" y="10" width="64" height="15" rx="5" fill="#fff"/><g clip-path="url(#gatebar)" fill="#e63946"><path d="M14 25l12-15h10l-12 15zM36 25l12-15h10l-12 15zM58 25l12-15h10l-12 15z"/></g>
+<rect x="12" y="10" width="64" height="15" rx="5" fill="none" stroke="var(--outline)" stroke-width="2.5"/>
+<g transform="translate(13 22)">${CONE}</g><g transform="translate(75 22)">${CONE}</g></svg>`;
+const FLOOR = {
+  city: [
+    '<ellipse cx="2" cy="3" rx="24" ry="17" fill="#000" opacity=".13"/><ellipse cx="-8" cy="-6" rx="11" ry="8" fill="#000" opacity=".12"/>', // oil
+    '<circle r="22" fill="#000" opacity=".1"/><circle r="22" fill="none" stroke="#000" stroke-width="3.5" opacity=".22"/><path d="M-13-13L13 13M13-13L-13 13M0-18V18M-18 0H18" stroke="#000" stroke-width="3" opacity=".16"/>', // manhole
+    '<path d="M0 22V-14M-13-4L0-18 13-4" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity=".4"/>', // painted arrow
+    '<path d="M-24 8L-8-4l6 8 12-14 14 6" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity=".22"/>', // crack
+    PUDDLE, LEAVES,
+  ],
+  animals: [
+    '<g fill="#fff" opacity=".45"><ellipse cx="0" cy="8" rx="13" ry="11"/><circle cx="-15" cy="-6" r="6"/><circle cx="-5" cy="-15" r="6"/><circle cx="7" cy="-15" r="6"/><circle cx="16" cy="-5" r="6"/></g>', // paw print
+    '<g opacity=".85"><g fill="#fff"><circle cx="0" cy="-11" r="8"/><circle cx="10.5" cy="-3.4" r="8"/><circle cx="6.5" cy="9" r="8"/><circle cx="-6.5" cy="9" r="8"/><circle cx="-10.5" cy="-3.4" r="8"/></g><circle r="6" fill="#ffd034"/></g>', // daisy
+    '<g opacity=".8"><g fill="#ff9ec4"><circle cx="0" cy="-9" r="6.5"/><circle cx="8.6" cy="-2.8" r="6.5"/><circle cx="5.3" cy="7.3" r="6.5"/><circle cx="-5.3" cy="7.3" r="6.5"/><circle cx="-8.6" cy="-2.8" r="6.5"/></g><circle r="4.5" fill="#fff6c9"/></g>', // pink flower
+    '<path d="M0 16C-22 2-16-16 0-6 16-16 22 2 0 16z" fill="#fff" opacity=".4"/>', // heart
+    PUDDLE, LEAVES,
+  ],
+};
+const PERSON = { w: 44, h: 58 };
+const SPEED = 1300; // units per second
+const TURN = 60;    // extra length a turn counts for, so that it takes a moment
+const REACH = 34;   // a bay this little behind a vehicle can still be reached without going round the lot
+
+// The biggest lot (step on the generator's LADDER) this device can show with cells of at least MIN_TOUCH.
+// Based on the screen held upright, not on the window, so a tablet gets the same levels in the browser and
+// as installed app.
+export function deviceCap(ladder, override) {
+  if (Number.isInteger(override)) return Math.max(0, Math.min(ladder.length - 1, override));
+  const a = Math.min(screen.width, screen.height), b = Math.max(screen.width, screen.height);
+  const rem = Math.max(14, Math.min(24, 0.023 * a)); // as in css/style.css
+  const scale = Math.min(a / PW, (b - 9.8 * rem) / PH); // minus top bar and booster bar
+  let best = 4; // 6x6 is always allowed, also on a phone
+  ladder.forEach(([cols, rows], i) => {
+    if (Math.min(LOT.w / cols, LOT.h / rows) * scale >= MIN_TOUCH - 0.5) best = Math.max(best, i);
+  });
+  return best;
+}
 
 export class BoardView {
   constructor(host, hooks) {
@@ -24,6 +69,7 @@ export class BoardView {
     this.root.className = 'playfield';
     host.append(this.root);
     this.anims = new Set();
+    this.traffic = new Traffic((el, p) => { el.style.transform = this.tf(el, p.x, p.y, p.a, p.s); });
     this.land = false;
     this.level = null;
     this.veh = {};
@@ -62,7 +108,9 @@ export class BoardView {
   fit() {
     const cw = this.host.clientWidth, ch = this.host.clientHeight;
     if (!cw || !ch) return;
-    const land = cw > ch * 1.08;
+    // Always the upright layout: the line of people and the row of bays run left to right, which is the
+    // easiest way for eyes to scan. (The sideways layout still exists in pt()/ang()/spot(), switched off.)
+    const land = false;
     const changed = land !== this.land;
     this.land = land;
     this.W = land ? PH : PW;
@@ -104,47 +152,79 @@ export class BoardView {
       const w = this.land ? BAY.h : BAY.w, h = this.land ? BAY.w : BAY.h;
       el.style.cssText = `left:${p.x}px;top:${p.y}px;width:${w}px;height:${h}px`;
       const pp = this.land ? `left:${BAY.pipsY - BAY.top}px;top:${BAY.w / 2}px` : `left:${BAY.w / 2}px;top:${BAY.pipsY - BAY.top}px`;
-      el.innerHTML = `<div class="plus"></div><div class="pips" style="${pp}"></div>`;
+      el.innerHTML = `<div class="gate">${GATE}</div><div class="plus"></div><div class="pips" style="${pp}"></div>`;
       this.elBays.append(el);
       this.bays.push(el);
     }
     this.sync(state);
   }
 
+  // The still picture under everything: walkway, the bays painted on the asphalt, the one-way road round the
+  // lot (arrows show the way the vehicles drive), and the lot with small things on its floor that show up as
+  // it empties.
   scenery() {
-    const R = (x, y, w, h, extra = '') => (this.land
-      ? `<rect x="${y}" y="${x}" width="${h}" height="${w}" ${extra}/>`
-      : `<rect x="${x}" y="${y}" width="${w}" height="${h}" ${extra}/>`);
-    const Ln = (x1, y1, x2, y2, extra = '') => (this.land
-      ? `<line x1="${y1}" y1="${x1}" x2="${y2}" y2="${x2}" ${extra}/>`
-      : `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${extra}/>`);
-    const L = this.level, c = this.cell, ox = this.ox, oy = this.oy;
-    let s = `<svg class="scenery" viewBox="0 0 ${this.W} ${this.H}" width="${this.W}" height="${this.H}">`;
-    s += R(0, WALK_H, PW, PH - WALK_H, 'fill="var(--ground)"');
+    const R = (x, y, w, h, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" ${extra}/>`;
+    const Ln = (x1, y1, x2, y2, extra = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${extra}/>`;
+    const L = this.level, c = this.cell, ox = this.ox, oy = this.oy, n = this.bayCount;
+    const rng = makeRng(hashSeed('floor', L.diff, L.n, L.cols, L.rows));
+    let s = `<svg class="scenery" viewBox="0 0 ${PW} ${PH}" width="${PW}" height="${PH}">`;
+    // walkway
     s += R(0, 0, PW, WALK_H, 'fill="var(--walk)"');
     for (let x = 60; x < PW; x += 60) s += Ln(x, 0, x, WALK_H, 'stroke="var(--walkLine)" stroke-width="2" opacity=".6"');
     s += Ln(0, WALK_H / 2 + 3, PW, WALK_H / 2 + 3, 'stroke="var(--walkLine)" stroke-width="2" opacity=".6"');
-    s += R(0, WALK_H - 5, PW, 9, 'fill="var(--walkLine)"');
     const f = this.spot(0); // a mat where the first in line stands
     s += `<ellipse cx="${f.x}" cy="${f.y + 22}" rx="27" ry="12" fill="var(--ui)" stroke="var(--uiDark)" stroke-width="3"/>`;
-    // road: a band under the bays plus a ring around the lot
-    s += R(0, 428, PW, PH - 428, 'fill="var(--road)"');
-    const dash = 'stroke="var(--roadLine)" stroke-width="5" stroke-dasharray="22 20" stroke-linecap="round" opacity=".75" fill="none"';
-    s += Ln(LANE.left, LANE.top, LANE.right, LANE.top, dash);
-    s += Ln(LANE.left, LANE.top + 34, LANE.left, LANE.bottom, dash);
-    s += Ln(LANE.right, LANE.top + 34, LANE.right, LANE.bottom, dash);
-    s += Ln(LANE.left + 34, LANE.bottom, LANE.right - 34, LANE.bottom, dash);
+    // asphalt from the kerb down
+    s += R(0, WALK_H, PW, PH - WALK_H, 'fill="var(--road)"');
+    s += R(0, WALK_H - 5, PW, 9, 'fill="var(--walkLine)"');
+    // a strip of green with bushes beside the bays, where there is room
+    const x0 = this.bayX(0) - BAY.pitch / 2, x1 = this.bayX(n - 1) + BAY.pitch / 2;
+    const green = (gx, gw) => {
+      if (gw < 26) return;
+      s += R(gx, BAY.top + 2, gw, BAY.h - 6, 'rx="14" fill="var(--ground)" stroke="var(--walkLine)" stroke-width="4"');
+      for (let y = BAY.top + 30; y < BAY.top + BAY.h - 24; y += 44) {
+        const bx = gx + gw / 2 + (rng.next() - 0.5) * Math.max(0, gw - 44), r = Math.min(17, gw / 2 - 7) * (0.8 + rng.next() * 0.3);
+        s += `<circle cx="${bx.toFixed(1)}" cy="${y}" r="${r.toFixed(1)}" fill="#0002"/><circle cx="${(bx - r * 0.25).toFixed(1)}" cy="${(y - r * 0.25).toFixed(1)}" r="${(r * 0.45).toFixed(1)}" fill="#fff3"/>`;
+      }
+    };
+    green(8, x0 - 20);
+    green(x1 + 12, PW - x1 - 20);
+    // the bays: a slightly lighter floor, white lines between them, a wheel stop and a number
+    const paint = 'stroke="var(--slotLine)" stroke-width="5" stroke-linecap="round"';
+    for (let k = 0; k < n; k++) {
+      const x = this.bayX(k);
+      s += R(x - BAY.pitch / 2 + 2, BAY.top + 2, BAY.pitch - 4, BAY.h - 2, 'fill="var(--slot)" opacity=".6"');
+      s += R(x - 26, BAY.top + 1, 52, 9, 'rx="4.5" fill="var(--ui)" stroke="var(--outline)" stroke-width="2.5"');
+      s += `<text x="${x}" y="${BAY.top + 150}" text-anchor="middle" font-size="62" font-weight="900" fill="var(--slotLine)" opacity=".5">${k + 1}</text>`;
+    }
+    for (let k = 0; k <= n; k++) s += Ln(x0 + k * BAY.pitch, BAY.top + 6, x0 + k * BAY.pitch, BAY.top + BAY.h - 6, paint);
+    s += Ln(x0, ROAD_Y - 3, x1, ROAD_Y - 3, 'stroke="var(--slotLine)" stroke-width="3" stroke-dasharray="10 12" opacity=".7"');
+    // the road: one dashed line all the way round the lot, and on to the right where the full vehicles leave
+    const A = LANE, r = 34;
+    const loop = `M${A.left + r} ${A.top}H${A.right - r}Q${A.right} ${A.top} ${A.right} ${A.top + r}V${A.bottom - r}Q${A.right} ${A.bottom} ${A.right - r} ${A.bottom}`
+      + `H${A.left + r}Q${A.left} ${A.bottom} ${A.left} ${A.bottom - r}V${A.top + r}Q${A.left} ${A.top} ${A.left + r} ${A.top}Z`;
+    const dash = 'fill="none" stroke="var(--roadLine)" stroke-width="5" stroke-dasharray="22 20" stroke-linecap="round" opacity=".75"';
+    s += `<path d="${loop}" ${dash}/><path d="M${A.right - r + 8} ${A.top}H${PW}" ${dash}/>`;
     // the lot
     const pad = 9;
     s += R(ox - pad, oy - pad, L.cols * c + 2 * pad, L.rows * c + 2 * pad, 'rx="18" fill="var(--lot)" stroke="var(--lotLine)" stroke-width="4"');
     for (let x = 1; x < L.cols; x++) s += Ln(ox + x * c, oy + 6, ox + x * c, oy + L.rows * c - 6, 'stroke="var(--lotLine)" stroke-width="2" opacity=".55"');
     for (let y = 1; y < L.rows; y++) s += Ln(ox + 6, oy + y * c, ox + L.cols * c - 6, oy + y * c, 'stroke="var(--lotLine)" stroke-width="2" opacity=".55"');
+    const things = FLOOR[theme().id] || FLOOR.city;
+    for (let y = 0; y < L.rows; y++) {
+      for (let x = 0; x < L.cols; x++) {
+        if (!rng.chance(0.2)) continue;
+        const turn = rng.int(4) * 90, size = (c / 100) * (0.85 + rng.next() * 0.3);
+        s += `<g transform="translate(${(ox + (x + 0.5) * c).toFixed(1)} ${(oy + (y + 0.5) * c).toFixed(1)}) rotate(${turn}) scale(${size.toFixed(2)})">${rng.pick(things)}</g>`;
+      }
+    }
     return s + '</svg>';
   }
 
   cancelAll() {
     for (const a of [...this.anims]) a.cancel();
     this.anims.clear();
+    this.traffic.clear();
   }
 
   // Redraw every moving thing from the state, without animation (start, undo, rotate the tablet).
@@ -217,36 +297,64 @@ export class BoardView {
     });
   }
 
-  // A drive along straight stretches with rounded-off corners; the size changes over the last two stretches.
-  route(pts, s0, s1) {
+  // A drive along straight stretches with rounded-off corners -> nodes { x, y, hx, hy, d } (d = distance so far).
+  // A turn counts as TURN longer than it is, so that a vehicle takes a moment for it. endCut: how far past the
+  // last corner the vehicle is straight again (a long vehicle needs more, or its tail swings wide).
+  route(pts, endCut = 34) {
     const segs = [];
     for (let i = 0; i + 1 < pts.length; i++) {
       const a = pts[i], b = pts[i + 1];
       const len = Math.hypot(b.x - a.x, b.y - a.y);
       if (len > 0.5) segs.push({ a, b, len, ux: (b.x - a.x) / len, uy: (b.y - a.y) / len });
     }
-    const total = segs.reduce((t, g) => t + g.len, 0);
-    const tail = segs.slice(-2).reduce((t, g) => t + g.len, 0);
-    const nodes = [];
+    const nodes = [], turns = []; // turns: [from, to] in d
     let d = 0;
     segs.forEach((g, i) => {
-      const cutA = i === 0 ? 0 : Math.min(34, g.len / 2);
-      const cutB = i === segs.length - 1 ? 0 : Math.min(34, g.len / 2);
+      const last = i === segs.length - 1;
+      const cutA = i === 0 ? 0 : last ? Math.min(endCut, g.len - 10) : Math.min(34, g.len / 2);
+      const cutB = last ? 0 : Math.min(34, g.len / 2);
+      if (turns.length && turns[turns.length - 1].length === 1) turns[turns.length - 1].push(d + cutA);
       for (const along of [cutA, g.len - cutB]) {
-        const dd = d + along;
-        const k = dd <= total - tail ? 0 : (dd - (total - tail)) / tail;
-        nodes.push({ x: g.a.x + g.ux * along, y: g.a.y + g.uy * along, hx: g.ux, hy: g.uy, s: lerp(s0, s1, k), d: dd });
+        nodes.push({ x: g.a.x + g.ux * along, y: g.a.y + g.uy * along, hx: g.ux, hy: g.uy, d: d + along });
       }
+      const next = segs[i + 1];
+      if (next && g.ux * next.ux + g.uy * next.uy < 0.9) { turns.push([d + g.len - cutB]); d += TURN; }
       d += g.len;
     });
-    return { nodes, total };
+    return { nodes, total: d, turns };
+  }
+
+  // Gives every node its screen angle, always turning the short way round.
+  angles(nodes) {
+    let prev = null;
+    for (const n of nodes) {
+      let a = this.ang(n.hx, n.hy);
+      if (prev !== null) a = prev + ((((a - prev) % 360) + 540) % 360) - 180;
+      n.a = prev = a;
+    }
+    return nodes;
+  }
+
+  // Which free bay should a vehicle take? The road is one-way (see exit()), so a vehicle that leaves the lot
+  // at the top takes the nearest free bay further along the road if there is one.
+  pickBay(v, free, lifted) {
+    const x = this.lotCenter(v).x;
+    if (lifted) return free.reduce((best, k) => (Math.abs(this.bayX(k) - x) < Math.abs(this.bayX(best) - x) ? k : best), free[0]);
+    if (v.dir === 'U') {
+      const ahead = free.filter((k) => this.bayX(k) >= x - REACH);
+      if (ahead.length) return ahead[0];
+    }
+    return free[0];
   }
 
   // ---------- animations ----------
+  // The road is a one-way loop: up the left side, along the bays from left to right, down the right side and
+  // back along the bottom. Vehicles drive out of the lot onto it and follow it round to their bay.
   exit(v, slot, lifted) {
     const el = this.veh[v.id];
     el.dataset.lot = '0';
     el.classList.remove('hint');
+    for (const a of el.getAnimations()) a.cancel(); // a bump or reveal pulse still playing
     this.elLot.append(el); // on top of the parked ones
     const start = this.lotCenter(v);
     const end = this.bayCenter(slot, v.len);
@@ -267,18 +375,32 @@ export class BoardView {
       ];
       return this.run(el, this.frames(el, nodes), { duration: 700 + dist * 0.7, easing: 'ease-in-out' }).then((ok) => { lift.remove(); return parked(ok); });
     }
+    const L = LANE;
+    const round = [{ x: L.right, y: L.bottom }, { x: L.left, y: L.bottom }, { x: L.left, y: L.top }];
     const pts = [start];
-    if (v.dir === 'U') pts.push({ x: start.x, y: LANE.top });
-    else if (v.dir === 'D') {
-      const side = start.x < PW / 2 || (start.x === PW / 2 && end.x < PW / 2) ? LANE.left : LANE.right;
-      pts.push({ x: start.x, y: LANE.bottom }, { x: side, y: LANE.bottom }, { x: side, y: LANE.top });
-    } else {
-      const side = v.dir === 'L' ? LANE.left : LANE.right;
-      pts.push({ x: side, y: start.y }, { x: side, y: LANE.top });
-    }
-    pts.push({ x: end.x, y: LANE.top }, end);
-    const { nodes, total } = this.route(pts, 1, ds);
-    return this.run(el, this.frames(el, nodes), { duration: Math.max(420, (total / SPEED) * 1000), easing: 'cubic-bezier(.4,.05,.5,1)' }).then(parked);
+    if (v.dir === 'U') {
+      pts.push({ x: start.x, y: L.top });
+      if (end.x < start.x - REACH) pts.push({ x: L.right, y: L.top }, ...round); // bay is behind: once round the lot
+    } else if (v.dir === 'L') pts.push({ x: L.left, y: start.y }, round[2]);
+    else if (v.dir === 'D') pts.push({ x: start.x, y: L.bottom }, round[1], round[2]);
+    else pts.push({ x: L.right, y: start.y }, ...round);
+    pts.push({ x: end.x, y: L.top }, end);
+    const half = (v.len * BAY.cell) / 2;
+    const { nodes, total, turns } = this.route(pts, Math.max(34, half - 36));
+    // The manoeuvres: out of the lot and onto the road; every turn, until the tail is round it; into the bay.
+    const past = half + BAY.cell / 2 + 12;
+    const pieces = turns.length ? [[0, turns[0][1]]] : [[0, total]];
+    turns.forEach(([from, to], i) => { if (i) pieces.push([from, i === turns.length - 1 ? total : to + past]); });
+    // Lot size inside the lot, road size once it is on the road (the end of the first turn).
+    const lotD = Math.max(0, v.dir === 'U' ? start.y - this.oy : v.dir === 'D' ? this.oy + this.level.rows * this.cell - start.y
+      : v.dir === 'L' ? start.x - this.ox : this.ox + this.level.cols * this.cell - start.x);
+    const onRoad = nodes[2].d;
+    if (lotD > 1 && lotD < nodes[1].d - 1) nodes.splice(1, 0, { x: start.x + dx * lotD, y: start.y + dy * lotD, hx: dx, hy: dy, d: lotD });
+    for (const n of nodes) n.s = n.d <= lotD ? 1 : n.d >= onRoad ? ds : 1 + ((ds - 1) * (n.d - lotD)) / (onRoad - lotD);
+    this.angles(nodes);
+    return this.traffic.add({
+      el, nodes, body: { w: this.cell, len: this.cell * v.len }, speed: SPEED, kind: 'in', slot, lotD, pieces,
+    }).then(parked);
   }
 
   // The full vehicle backs out of its bay and drives off; the element removes itself.
@@ -290,13 +412,21 @@ export class BoardView {
     const c = this.bayCenter(slot, v.len);
     const ds = BAY.cell / this.cell;
     const out = PW + 60 + v.len * BAY.cell;
+    // Straight back until its tail is across the road, then the tail swings to the left, so that it stands
+    // on the road with its nose to the right, and off it goes.
+    const half = (v.len * BAY.cell) / 2;
+    const y1 = LANE.top + BAY.cell / 2 - half, x2 = c.x - 24;
+    const d1 = y1 - c.y, d2 = d1 + Math.hypot(24, LANE.top - y1) + 2 * TURN;
     const nodes = [
       { x: c.x, y: c.y, hx: 0, hy: -1, s: ds, d: 0 },
-      { x: c.x, y: LANE.top - 20, hx: 0, hy: -1, s: ds, d: LANE.top - 20 - c.y },
-      { x: c.x + 50, y: LANE.top, hx: 1, hy: 0, s: ds, d: LANE.top - c.y + 60 },
-      { x: out, y: LANE.top, hx: 1, hy: 0, s: ds, d: LANE.top - c.y + 60 + (out - c.x - 50) },
+      { x: c.x, y: y1, hx: 0, hy: -1, s: ds, d: d1 },
+      { x: x2, y: LANE.top, hx: 1, hy: 0, s: ds, d: d2 },
+      { x: out, y: LANE.top, hx: 1, hy: 0, s: ds, d: d2 + (out - x2) },
     ];
-    return this.run(el, this.frames(el, nodes), { duration: 950, easing: 'cubic-bezier(.5,0,.8,.6)' }).then((ok) => { el.remove(); return ok; });
+    this.angles(nodes);
+    return this.traffic.add({
+      el, nodes, body: { w: this.cell, len: this.cell * v.len }, speed: SPEED * 0.9, kind: 'out', slot, pieces: [[0, d2]],
+    }).then((ok) => { el.remove(); return ok; });
   }
 
   bump(v, free, blockerId) {
@@ -312,7 +442,7 @@ export class BoardView {
     const t = 150 + free * 45;
     this.run(el, [{ transform: home }, { transform: far, offset: 0.45 }, { transform: home }], { duration: t * 2, easing: 'ease-out' }).then(() => { delete el.dataset.busy; });
     const b = this.veh[blockerId];
-    if (b && !b.dataset.busy) {
+    if (b && !b.dataset.busy && b.dataset.lot === '1') {
       const base = b.style.transform;
       const anim = b.animate([{ transform: base }, { transform: base + ' rotate(4deg)' }, { transform: base + ' rotate(-4deg)' }, { transform: base }], { duration: 260, delay: t * 0.8 });
       this.anims.add(anim);

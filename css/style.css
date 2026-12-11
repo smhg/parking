@@ -108,6 +108,18 @@ svg { display: block; }
   .boost { width: 3.9rem; height: 3.9rem; }
 }
 
+/* The game is played upright. A tablet or phone held sideways is asked to turn; a desktop window just gets
+   the upright playfield in the middle. */
+.turn { display: none; }
+@media (orientation: landscape) and (hover: none) and (pointer: coarse) {
+  .turn {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem;
+    position: fixed; inset: 0; z-index: 300; background: var(--bg, #cfe8f7); font-size: 1.6rem; text-align: center;
+  }
+  .turn svg { width: 9rem; height: 9rem; animation: turn-me 2.2s ease-in-out infinite; }
+}
+@keyframes turn-me { 0%, 25% { rotate: 90deg; } 60%, 100% { rotate: 0deg; } }
+
 .toast {
   position: absolute; left: 50%; top: 4.5rem; translate: -50% 0; z-index: 70; pointer-events: none;
   width: max-content; max-width: min(92vw, 30rem); padding: .7rem 1.2rem; border-radius: 1.4rem; text-align: center;
@@ -120,14 +132,17 @@ svg { display: block; }
 .playfield { position: absolute; left: 50%; top: 50%; transform-origin: 50% 50%; overflow: hidden; border-radius: 22px; touch-action: none; }
 .playfield .scenery { position: absolute; left: 0; top: 0; }
 .bays, .lotlayer, .walklayer { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-.bay { position: absolute; border-radius: 16px; background: var(--slot); border: 4px dashed var(--slotLine); }
-.bay .plus { display: none; }
-.bay.locked { opacity: .55; border-style: dotted; }
+/* The bay itself is painted in the scenery; this is what changes: the barrier of a closed bay and the seats. */
+.bay { position: absolute; border-radius: 6px; }
+.bay .plus, .bay .gate { display: none; }
+.bay.locked { cursor: pointer; background: repeating-linear-gradient(-45deg, #ffd23f66 0 9px, #0000 9px 22px); }
+.bay.locked .gate { display: block; position: absolute; left: 0; right: 0; bottom: 6px; }
+.bay .gate svg { display: block; width: 100%; overflow: visible; }
 .bay.locked .plus {
-  display: block; position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%;
-  background: var(--slotLine);
+  display: block; position: absolute; left: 50%; top: 44%; width: 50px; height: 50px; margin: -25px; border-radius: 50%;
+  background: var(--ui); box-shadow: 0 0 0 3px var(--outline), 0 5px 0 3px #0003;
 }
-.bay.locked .plus::before, .bay.locked .plus::after { content: ''; position: absolute; left: 50%; top: 50%; background: var(--slot); border-radius: 3px; }
+.bay.locked .plus::before, .bay.locked .plus::after { content: ''; position: absolute; left: 50%; top: 50%; background: var(--outline); border-radius: 3px; }
 .bay.locked .plus::before { width: 26px; height: 7px; margin: -3.5px -13px; }
 .bay.locked .plus::after { width: 7px; height: 26px; margin: -13px -3.5px; }
 .pips { position: absolute; display: grid; gap: 3px; translate: -50% -50%; }
@@ -137,6 +152,8 @@ svg { display: block; }
 .veh { position: absolute; left: 0; top: 0; will-change: transform; }
 .veh > svg { width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .veh[data-lot="1"] { cursor: pointer; }
+.veh.waiting > svg { animation: idle .24s linear infinite; } /* tapped, engine running, waiting for a gap */
+@keyframes idle { 25% { translate: 1.5px 0; } 75% { translate: -1.5px 0; } }
 .veh .ring { display: none; position: absolute; inset: -5px; border-radius: 22px; border: 7px solid #fff; box-shadow: 0 0 0 4px var(--ui); pointer-events: none; }
 .veh.hint .ring { display: block; animation: ring 0.9s ease-in-out infinite; }
 @keyframes ring { 50% { opacity: .25; scale: 1.06; } }

@@ -15,14 +15,29 @@ const stage = (n, steps) => {
   return v;
 };
 
-export function params(diff, n) {
+// Lot sizes [cols, rows], from roomy to packed. Each track walks up this ladder as the levels go on; a device
+// stops at the last size whose cells are still big enough to tap (see deviceCap() in board.js).
+export const LADDER = [[4, 4], [5, 4], [5, 5], [6, 5], [6, 6], [7, 6], [7, 7], [8, 7], [8, 8], [9, 8], [10, 9], [11, 10], [12, 11]];
+// Level at which a track reaches each ladder step (index = ladder step).
+const CLIMB = {
+  easy: [1, 3, 5, 8, 12, 17, 23, 30, 38, 47, 58, 70, 85],
+  normal: [1, 1, 1, 5, 9, 13, 18, 23, 28, 34, 40, 48, 56],
+  hard: [1, 1, 1, 1, 1, 4, 7, 10, 14, 18, 23, 29, 36],
+};
+export function ladderStep(diff, n, cap = LADDER.length - 1) {
+  let i = 0;
+  CLIMB[diff].forEach((from, k) => { if (n >= from) i = k; });
+  return Math.min(i, cap);
+}
+
+export function params(diff, n, cap) {
   const t = Math.min(1, (n - 1) / 39);
   const hard = n >= 5 && n % 5 === 0; // every fifth level is a "big one"
+  const grid = LADDER[ladderStep(diff, n, cap)];
   let p;
   if (diff === 'easy') {
     p = {
-      grid: stage(n, [[1, [4, 4]], [3, [5, 4]], [6, [5, 5]], [12, [6, 5]], [20, [6, 6]]]),
-      density: stage(n, [[1, 0.4], [2, 0.5], [3, lerp(0.56, 0.72, t)]]),
+      density: stage(n, [[1, 0.4], [2, 0.5], [3, lerp(0.6, 0.8, t)]]),
       types: stage(n, [[1, 2], [3, 3], [14, 4]]),
       slots: 5,
       window: stage(n, [[1, 2], [12, 3]]),
@@ -33,8 +48,7 @@ export function params(diff, n) {
     };
   } else if (diff === 'normal') {
     p = {
-      grid: stage(n, [[1, [5, 5]], [6, [6, 5]], [12, [6, 6]], [22, [7, 6]], [32, [7, 7]]]),
-      density: stage(n, [[1, 0.45], [2, 0.55], [3, lerp(0.62, 0.78, t)]]),
+      density: stage(n, [[1, 0.45], [2, 0.55], [3, lerp(0.66, 0.86, t)]]),
       types: stage(n, [[1, 3], [6, 4], [20, 5]]),
       slots: stage(n, [[1, 5], [10, 4]]),
       window: 3,
@@ -45,8 +59,7 @@ export function params(diff, n) {
     };
   } else {
     p = {
-      grid: stage(n, [[1, [6, 6]], [8, [7, 6]], [16, [7, 7]], [28, [8, 7]]]),
-      density: stage(n, [[1, 0.55], [2, 0.65], [3, lerp(0.72, 0.84, t)]]),
+      density: stage(n, [[1, 0.55], [2, 0.65], [3, lerp(0.74, 0.92, t)]]),
       types: stage(n, [[1, 4], [5, 5], [15, 6]]),
       slots: 4,
       window: 3,
@@ -57,26 +70,36 @@ export function params(diff, n) {
     };
   }
   if (hard) {
-    p.density += 0.05;
+    p.density = Math.min(0.95, p.density + 0.05);
     p.sticky -= 0.1;
   }
+  p.grid = grid;
   p.hard = hard;
   return p;
 }
 
+// Fills the lot up to the wanted share of cells. Every possible spot is tried once, in random order, so
+// the lot really gets as full as asked (random darts stop finding room long before that).
 function placeVehicles(p, rng) {
   const [cols, rows] = p.grid;
-  const target = Math.max(3, Math.round((p.density * cols * rows) / (2 + p.long)));
+  const wanted = Math.max(6, p.density * cols * rows); // cells to cover
   const vehicles = [];
   const occ = new Array(cols * rows).fill(false);
   const cells = (x, y, len, horiz) => Array.from({ length: len }, (_, i) => (horiz ? y * cols + x + i : (y + i) * cols + x));
-  for (let tries = 0; tries < 800 && vehicles.length < target; tries++) {
-    const len = rng.chance(p.long) ? 3 : 2;
-    const horiz = rng.chance(0.5);
-    const maxX = horiz ? cols - len : cols - 1;
-    const maxY = horiz ? rows - 1 : rows - len;
-    if (maxX < 0 || maxY < 0) continue;
-    const x = rng.int(maxX + 1), y = rng.int(maxY + 1);
+  const spots = [];
+  for (const len of [2, 3]) {
+    for (const horiz of [true, false]) {
+      for (let y = 0; y <= (horiz ? rows - 1 : rows - len); y++) {
+        for (let x = 0; x <= (horiz ? cols - len : cols - 1); x++) spots.push({ x, y, len, horiz });
+      }
+    }
+  }
+  rng.shuffle(spots);
+  const keepLong = p.long / (1 - p.long); // long vehicles are passed over this often, to get the wanted mix
+  let covered = 0;
+  for (const { x, y, len, horiz } of spots) {
+    if (covered >= wanted) break;
+    if (len === 3 && !rng.chance(keepLong)) continue;
     const cs = cells(x, y, len, horiz);
     if (cs.some((c) => occ[c])) continue;
     const a = horiz ? x : y;                               // cells to drive when facing L / U
@@ -86,7 +109,7 @@ function placeVehicles(p, rng) {
     const options = horiz ? (pickA ? ['L', 'R'] : ['R', 'L']) : (pickA ? ['U', 'D'] : ['D', 'U']);
     for (const dir of options) {
       vehicles.push({ id: vehicles.length, type: 0, len, dir, x, y, mystery: false });
-      if (lotClearable({ cols, rows, vehicles })) { cs.forEach((c) => { occ[c] = true; }); break; }
+      if (lotClearable({ cols, rows, vehicles })) { cs.forEach((c) => { occ[c] = true; }); covered += len; break; }
       vehicles.pop();
     }
   }
@@ -162,10 +185,11 @@ function band(diff, n) {
 }
 
 const cache = new Map();
-export function makeLevel(diff, n) {
-  const k = diff + n;
+// cap = the highest ladder step this device may use (see deviceCap() in board.js).
+export function makeLevel(diff, n, cap = LADDER.length - 1) {
+  const k = diff + n + '/' + ladderStep(diff, n, cap);
   if (cache.has(k)) return cache.get(k);
-  const p = params(diff, n);
+  const p = params(diff, n, cap);
   const [lo, hi] = band(diff, n);
   let level = null, miss = Infinity;
   for (let attempt = 0, built = 0; attempt < 40 && built < 10 && miss > 0; attempt++) {

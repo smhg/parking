@@ -1,0 +1,21 @@
+{
+  "url": "index.html?debug",
+  "size": [800, 1280],
+  "steps": [
+    { "eval": "[screen.width, screen.height, IN.lotCap]", "log": "screen and lot-size cap" },
+    { "eval": "IN.save.seen = { tut1: 1, tut2: 1, tut3: 1, mystery: 1 }; IN.startLevel('easy', 3)" },
+    { "wait": 500, "shot": "look-easy3.png" },
+    { "eval": "IN.startLevel('hard', 40)" },
+    { "wait": 500 },
+    { "eval": "(() => { const g = IN.game; const sides = [...document.querySelectorAll('.veh')].map((e) => { const b = e.getBoundingClientRect(); return Math.min(b.width, b.height); }); return [g.level.cols + 'x' + g.level.rows, g.level.vehicles.length + ' vehicles', 'smallest side px ' + Math.min(...sides).toFixed(1)]; })()", "log": "hard 40" },
+    { "shot": "look-hard40.png" },
+    { "eval": "(async () => { const g = IN.game; for (let i = 0; i < 26; i++) { const r = IN.solve(g.s); if (!r.path.length) break; while (!g.s.dock.includes(null)) await new Promise(r => setTimeout(r, 100)); g.tap(r.path[0]); await new Promise(r => setTimeout(r, 250)); } })()" },
+    { "wait": 300, "shot": "look-hard40-later.png" },
+    { "eval": "IN.applyTheme('animals'); IN.startLevel('normal', 12)" },
+    { "wait": 500 },
+    { "eval": "(async () => { const g = IN.game; for (let i = 0; i < 6; i++) { const r = IN.solve(g.s); if (!r.path.length) break; while (!g.s.dock.includes(null)) await new Promise(r => setTimeout(r, 100)); g.tap(r.path[0]); await new Promise(r => setTimeout(r, 250)); } })()" },
+    { "wait": 300, "shot": "look-animals.png" },
+    { "size": [1280, 800] },
+    { "wait": 600, "shot": "look-desktop-wide.png" }
+  ]
+}
