@@ -201,7 +201,8 @@ export class Traffic {
         car.locked = false;
         if (this.leaving[car.slot] === car) delete this.leaving[car.slot]; // the bay is free once it is out
       }
-      if (car.d >= car.total) {
+      // (A step can end a hair before the last sample, which is too little to move again: that is the end too.)
+      if (car.d >= car.total - 0.01) {
         this.cars.splice(this.cars.indexOf(car), 1);
         if (this.leaving[car.slot] === car) delete this.leaving[car.slot];
         car.resolve(true);

@@ -3,7 +3,7 @@
 // Everything is laid out in "portrait units" (720 x 1100): pavement with the queue on top, the bays below it,
 // then the road and the lot. On a wide screen the same layout is mirrored over its diagonal (x and y swap),
 // so the pavement is on the left and the lot on the right; pt() and ang() do that mapping in one place.
-import { DIRS, capacity, isHorizontal, MAX_EXTRA_SLOTS } from './core/model.js';
+import { DIRS, capacity, cellsOf, isHorizontal, sleepLeft, barrierOpen, MAX_EXTRA_SLOTS } from './core/model.js';
 import { vehicleSvg, personSvg, liftSvg, theme } from './art.js';
 import { Traffic } from './traffic.js';
 import { makeRng, hashSeed } from './core/rng.js';
@@ -41,6 +41,30 @@ const FLOOR = {
     PUDDLE, LEAVES,
   ],
 };
+// Obstacles (see DESIGN.md). All badges are drawn on a 40 x 40 grid and stay upright on a turned vehicle.
+// A barrier's lock and the badge of the vehicle that carries its key have the same colour.
+const KEY_COLORS = ['#ffd23f', '#6fd0ff', '#ff9ec4'];
+const KEY_SHAPE = '<circle cx="13" cy="20" r="4.5"/><path d="M19 20h13M27 20v5M32 20v4"/>';
+const keySvg = (c) => `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17.5" fill="#fff" stroke="var(--outline)" stroke-width="3.5"/>
+<g transform="rotate(-40 20 20)" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="var(--outline)" stroke-width="8.5">${KEY_SHAPE}</g><g stroke="${c}" stroke-width="4">${KEY_SHAPE}</g></g></svg>`;
+// asleep: how many vehicles still have to leave before it wakes up
+const snoozeSvg = (n) => `<svg viewBox="0 0 40 40"><circle cx="19" cy="22" r="16" fill="#3a4a86" stroke="var(--outline)" stroke-width="3.5"/>
+<text x="19" y="${n > 9 ? 28.5 : 30}" text-anchor="middle" font-size="${n > 9 ? 18 : 23}" font-weight="900" fill="#fff">${n}</text>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M27 4h9l-9 10h9" stroke="var(--outline)" stroke-width="6.5"/><path d="M27 4h9l-9 10h9" stroke="#fff" stroke-width="2.8"/></g></svg>`;
+// the rope between two vehicles: a knot on each (100 apart, the middles of two neighbouring cells)
+const ROPE_LINE = 'M20 20Q70 31 120 20';
+const ROPE = `<svg viewBox="0 0 140 40"><g fill="none" stroke-linecap="round"><path d="${ROPE_LINE}" stroke="var(--outline)" stroke-width="11"/><path d="${ROPE_LINE}" stroke="#f0cd8c" stroke-width="6"/><path d="${ROPE_LINE}" stroke="#b98a45" stroke-width="6" stroke-dasharray="3 9"/></g>
+<g fill="#f0cd8c" stroke="var(--outline)" stroke-width="3.5"><circle cx="20" cy="20" r="9"/><circle cx="120" cy="20" r="9"/></g><g fill="var(--outline)"><circle cx="20" cy="20" r="2.6"/><circle cx="120" cy="20" r="2.6"/></g></svg>`;
+// A barrier across w x 30: a red and white boom between two posts, with a lock in the key's colour. upright:
+// the barrier itself is drawn turned a quarter, so the keyhole is turned back.
+const barrierSvg = (w, color, k, upright) => {
+  let stripes = '';
+  for (let x = 6; x < w; x += 20) stripes += `M${x} 22l8-14h8l-8 14z`;
+  return `<svg viewBox="0 0 ${w} 30"><defs><clipPath id="boom${k}"><rect x="9" y="8" width="${w - 18}" height="14" rx="6"/></clipPath></defs>
+<g class="boom"><rect x="9" y="8" width="${w - 18}" height="14" rx="6" fill="#fff"/><path d="${stripes}" fill="#e63946" clip-path="url(#boom${k})"/><rect x="9" y="8" width="${w - 18}" height="14" rx="6" fill="none" stroke="var(--outline)" stroke-width="3"/></g>
+<g fill="#ff8a1e" stroke="var(--outline)" stroke-width="3"><rect x="2" y="5" width="14" height="20" rx="5"/><rect x="${w - 16}" y="5" width="14" height="20" rx="5"/></g>
+<g transform="${upright ? `rotate(-90 ${w / 2} 15)` : ''}"><g class="padlock"><circle cx="${w / 2}" cy="15" r="12.5" fill="${color}" stroke="var(--outline)" stroke-width="3"/><circle cx="${w / 2}" cy="12.5" r="3.6" fill="var(--outline)"/><path d="M${w / 2 - 3.2} 21.5l1.7-7h3l1.7 7z" fill="var(--outline)"/></g></g></svg>`;
+};
 const PERSON = { w: 44, h: 58 };
 const SPEED = 1300; // units per second
 const TURN = 60;    // extra length a turn counts for, so that it takes a moment
@@ -73,6 +97,8 @@ export class BoardView {
     this.land = false;
     this.level = null;
     this.veh = {};
+    this.ropes = [];
+    this.gates = [];
     this.people = [];
     this.root.addEventListener('pointerdown', (e) => {
       const v = e.target.closest('.veh');
@@ -232,11 +258,21 @@ export class BoardView {
     this.cancelAll();
     this.elLot.innerHTML = '';
     this.veh = {};
+    this.ropes = [];
     this.root.classList.remove('picking');
     this.clearHint();
     const L = this.level;
+    const barriers = L.barriers || [];
+    this.gates = barriers.map((b, k) => this.makeBarrier(b, k, barrierOpen(state, k)));
     for (const v of L.vehicles) {
-      if (state.lot[v.id]) this.makeVehicle(v, state.revealed[v.id], true);
+      if (!state.lot[v.id]) continue;
+      const nap = sleepLeft(state, v.id), key = barriers.findIndex((b) => b.key === v.id);
+      const tag = nap ? { cls: 'zz', html: snoozeSvg(nap) } : key !== -1 ? { cls: 'keyb', html: keySvg(KEY_COLORS[key % KEY_COLORS.length]) } : null;
+      this.makeVehicle(v, state.revealed[v.id], true, tag);
+    }
+    for (const v of L.vehicles) {
+      const o = state.link[v.id];
+      if (o > v.id && state.lot[v.id] && state.lot[o]) this.makeRope(v, L.vehicles[o]);
     }
     this.bays.forEach((bay, k) => {
       bay.classList.toggle('locked', k >= state.dock.length);
@@ -251,9 +287,10 @@ export class BoardView {
     this.syncQueue(state);
   }
 
-  makeVehicle(v, revealed, onLot) {
+  // tag: { cls, html } = a badge in the middle of the vehicle (asleep, or carrying a key)
+  makeVehicle(v, revealed, onLot, tag = null) {
     const el = document.createElement('div');
-    el.className = 'veh';
+    el.className = 'veh' + (tag && tag.cls === 'zz' ? ' asleep' : '');
     el.dataset.id = v.id;
     el.dataset.lot = onLot ? '1' : '0';
     el.style.width = this.cell + 'px';
@@ -263,11 +300,92 @@ export class BoardView {
     const a = this.ang(dx, dy);
     // the question mark stays upright whichever way the vehicle points
     const qm = revealed ? '' : `<div class="qm" style="rotate:${-a}deg"><svg viewBox="0 0 40 40"><path d="M13 14a7.5 7.5 0 1 1 11 6.5c-3 1.7-4 3.2-4 6" fill="none" stroke="var(--outline)" stroke-width="5.5" stroke-linecap="round"/><circle cx="20" cy="33.5" r="3.2" fill="var(--outline)"/></svg></div>`;
-    el.innerHTML = '<div class="ring"></div>' + vehicleSvg(revealed ? v.type : 'm', v.len) + qm;
+    const badge = tag ? `<div class="tag ${tag.cls}" style="rotate:${-a}deg">${tag.html}</div>` : '';
+    el.innerHTML = '<div class="ring"></div>' + vehicleSvg(revealed ? v.type : 'm', v.len) + qm + badge;
     this.place(el, c.x, c.y, a, 1);
     this.elLot.append(el);
     this.veh[v.id] = el;
     return el;
+  }
+
+  // The rope between two vehicles that stand against each other: from the middle of a cell of the one to the
+  // middle of the neighbouring cell of the other.
+  makeRope(a, b) {
+    const pairs = [];
+    for (const [x, y] of cellsOf(a)) for (const [u, w] of cellsOf(b)) if (Math.abs(x - u) + Math.abs(y - w) === 1) pairs.push([x, y, u, w]);
+    if (!pairs.length) return;
+    const [x, y, u, w] = pairs[(pairs.length - 1) >> 1];
+    const c = this.cell;
+    const el = document.createElement('div');
+    el.className = 'rope';
+    el.innerHTML = ROPE;
+    el.style.width = c * 1.4 + 'px';
+    el.style.height = c * 0.4 + 'px';
+    this.place(el, this.ox + ((x + u) / 2 + 0.5) * c, this.oy + ((y + w) / 2 + 0.5) * c, x === u ? 90 : 0, 1);
+    this.elLot.append(el);
+    this.ropes.push({ a: a.id, b: b.id, el });
+  }
+  dropRope(id) {
+    this.ropes = this.ropes.filter((r) => {
+      if (r.a !== id && r.b !== id) return true;
+      r.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160 }).finished.then(() => r.el.remove(), () => r.el.remove());
+      return false;
+    });
+  }
+
+  // A barrier lies just outside the lot, across the lanes it closes. Open = the boom is up (seen from above:
+  // drawn in to its post) and the lock is gone.
+  makeBarrier(b, k, open) {
+    const L = this.level, c = this.cell;
+    const across = b.side === 'U' || b.side === 'D';
+    const mid = (b.at + b.len / 2) * c, off = 10;
+    const x = across ? this.ox + mid : b.side === 'L' ? this.ox - off : this.ox + L.cols * c + off;
+    const y = across ? (b.side === 'U' ? this.oy - off : this.oy + L.rows * c + off) : this.oy + mid;
+    const w = b.len * c, h = Math.max(24, Math.min(30, c * 0.32));
+    const el = document.createElement('div');
+    el.className = 'gatebar' + (open ? ' open' : '');
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+    el.innerHTML = barrierSvg(Math.round((30 * w) / h), KEY_COLORS[k % KEY_COLORS.length], k, !across);
+    this.place(el, x, y, across ? 0 : 90, 1);
+    this.elLot.append(el);
+    return el;
+  }
+  openBarrier(k) { this.gates[k]?.classList.add('open'); }
+  rattle(k, delay = 0) {
+    this.gates[k]?.animate([{ translate: '0 0' }, { translate: '4px 3px' }, { translate: '-4px -3px' }, { translate: '0 0' }], { duration: 240, delay });
+  }
+
+  // The number on a sleeping vehicle counts down; at 0 it wakes up.
+  setSleep(v, n) {
+    const el = this.veh[v.id];
+    const tag = el && el.querySelector('.tag.zz');
+    if (!tag) return;
+    if (n > 0) {
+      tag.innerHTML = snoozeSvg(n);
+      tag.animate([{ scale: '1' }, { scale: '1.3' }, { scale: '1' }], { duration: 280, easing: 'ease-out' });
+      return;
+    }
+    el.classList.remove('asleep');
+    tag.animate([{ scale: '1', opacity: 1 }, { scale: '1.9', opacity: 0 }], { duration: 340, easing: 'ease-out' }).finished.then(() => tag.remove(), () => tag.remove());
+    this.pulse(el, 1.14, 380);
+  }
+  // A tap on a vehicle that is asleep (or that waits for its roped partner): it only stirs.
+  stir(v) {
+    const el = this.veh[v.id];
+    if (!el || el.dataset.busy || el.dataset.lot !== '1') return;
+    const base = el.style.transform;
+    const anim = el.animate([{ transform: base }, { transform: base + ' rotate(-4deg)' }, { transform: base + ' rotate(4deg)' }, { transform: base }], { duration: 400, easing: 'ease-in-out' });
+    this.anims.add(anim);
+    anim.finished.catch(() => {}).finally(() => this.anims.delete(anim));
+    el.querySelector('.tag')?.animate([{ scale: '1' }, { scale: '1.35' }, { scale: '1' }], { duration: 400, easing: 'ease-out' });
+  }
+  pulse(el, size, duration) {
+    if (el.dataset.lot !== '1') return; // already driving: it would fight the drive
+    const base = el.style.transform;
+    const anim = el.animate([{ transform: base }, { transform: base + ` scale(${size})` }, { transform: base }], { duration, easing: 'ease-out' });
+    this.anims.add(anim);
+    anim.finished.catch(() => {}).finally(() => this.anims.delete(anim));
   }
 
   tf(el, x, y, a, s) {
@@ -353,7 +471,9 @@ export class BoardView {
   exit(v, slot, lifted) {
     const el = this.veh[v.id];
     el.dataset.lot = '0';
-    el.classList.remove('hint');
+    el.classList.remove('hint', 'asleep');
+    el.querySelector('.tag')?.remove();
+    this.dropRope(v.id);
     for (const a of el.getAnimations()) a.cancel(); // a bump or reveal pulse still playing
     this.elLot.append(el); // on top of the parked ones
     const start = this.lotCenter(v);
@@ -429,7 +549,9 @@ export class BoardView {
     }).then((ok) => { el.remove(); return ok; });
   }
 
-  bump(v, free, blockerId) {
+  // gate: the closed barrier it runs into (-1 = none)
+  bump(v, free, blockerId, gate = -1) {
+    if (gate !== -1) this.rattle(gate, (150 + free * 45) * 0.8);
     const el = this.veh[v.id];
     if (!el || el.dataset.busy) return;
     el.dataset.busy = '1';
@@ -455,11 +577,7 @@ export class BoardView {
     if (!el) return;
     el.querySelector('.qm')?.remove();
     el.querySelector('svg').outerHTML = vehicleSvg(v.type, v.len);
-    if (el.dataset.lot !== '1') return; // already driving: no pulse, it would fight the drive
-    const base = el.style.transform;
-    const anim = el.animate([{ transform: base }, { transform: base + ' scale(1.18)' }, { transform: base }], { duration: 380, easing: 'ease-out' });
-    this.anims.add(anim);
-    anim.finished.catch(() => {}).finally(() => this.anims.delete(anim));
+    this.pulse(el, 1.18, 380);
   }
 
   // ---------- queue ----------
@@ -559,12 +677,13 @@ export class BoardView {
   }
 
   // ---------- hints ----------
-  hint(v, withFinger) {
+  // mate: the vehicle it is roped to, which leaves with it
+  hint(v, withFinger, mate = null) {
     this.clearHint();
     const el = this.veh[v.id];
     if (!el) return;
     el.classList.add('hint');
-    this.elLot.append(el);
+    if (mate && this.veh[mate.id]) this.veh[mate.id].classList.add('hint');
     if (withFinger) {
       const c = this.lotCenter(v);
       const p = this.pt(c.x, c.y);

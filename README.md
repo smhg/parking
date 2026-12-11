@@ -5,6 +5,7 @@ vehicles that are not blocked can drive out to pick up their own passengers.
 
 - Three themes: city services, cute animals and ninjas
 - Three difficulty tracks with endless generated levels
+- Later levels add sleeping vehicles, pairs tied together with a rope, and barriers that need a key
 - Dutch and Hungarian
 - Installable on a tablet (PWA), works offline, no accounts, no ads, nothing leaves the device
 

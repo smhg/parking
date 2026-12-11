@@ -1,0 +1,18 @@
+{
+  "url": "index.html?debug",
+  "size": [800, 1280],
+  "steps": [
+    { "eval": "IN.save.seen = { tut1: 1, tut2: 1, tut3: 1, mystery: 1 }; IN.save.coins = 500; IN.startLevel('normal', 8)" },
+    { "wait": 700, "shot": "ob-sleep-first.png" },
+    { "eval": "[document.querySelector('#toast').textContent, IN.save.seen.sleep, document.querySelectorAll('.veh.asleep .tag.zz').length]", "log": "first sleeper: toast, seen, badges (want the sleep text, true, 1)" },
+    { "eval": "(async () => { const g = IN.game; const sl = (ms) => new Promise(r => setTimeout(r, ms)); const z = g.level.vehicles.find((v) => v.sleep); const moves = g.moves; await g.tap(z.id); await sl(500); const out = [g.moves - moves, g.s.lot[z.id]]; await g.autoplay(250); await sl(1500); return [...out, g.over, !!document.querySelector('#overlay:not([hidden]) .panel-win'), document.querySelectorAll('.tag').length]; })()", "log": "tap a sleeper, then play on: moves made, still in lot, over, win, badges left (want 0,true,true,true,0)" },
+    { "eval": "IN.startLevel('hard', 16)" },
+    { "wait": 700, "shot": "ob-hard16.png" },
+    { "eval": "IN.startLevel('hard', 35)" },
+    { "wait": 700, "shot": "ob-hard35-start.png" },
+    { "eval": "(() => { const g = IN.game, L = g.level; return [L.vehicles.filter((v) => v.sleep).length, document.querySelectorAll('.tag.zz').length, L.vehicles.filter((v) => v.link !== -1).length / 2, document.querySelectorAll('.rope').length, L.barriers.length, document.querySelectorAll('.gatebar:not(.open)').length, document.querySelectorAll('.tag.keyb').length]; })()", "log": "hard 35: sleepers/badges, pairs/ropes, barriers/closed/key badges (pairs of equal numbers)" },
+    { "eval": "(async () => { const g = IN.game, L = g.level; const M = await import('./js/core/model.js'); const sl = (ms) => new Promise(r => setTimeout(r, ms)); const a = L.vehicles.find((v) => v.link !== -1 && !M.unitOf(g.s, v.id).ok); g.use('lift'); await sl(100); await g.tap(a.id); await sl(400); const afterLift = [g.s.lot[a.id], g.s.link[a.link], document.querySelectorAll('.rope').length, g.used.lift]; g.use('undo'); await sl(400); return [...afterLift, g.s.lot[a.id], g.s.link[a.link] === a.id, document.querySelectorAll('.rope').length]; })()", "log": "lift one of a pair that cannot leave: left lot, partner's rope, ropes on screen, lifts used; after undo: back, roped again, ropes (want false,-1,2,1,true,true,3)" },
+    { "eval": "(async () => { const g = IN.game, L = g.level; const M = await import('./js/core/model.js'); const sl = (ms) => new Promise(r => setTimeout(r, ms)); const res = { pairs: 0, gates: 0, woke: 0 }; let guard = 0; while (!g.over && guard++ < 400) { const r = IN.solve(g.s); if (r.solvable && r.path.length && M.unitSize(g.s, r.path[0]) <= M.freeCount(g.s)) { const id = r.path[0]; const closed = document.querySelectorAll('.gatebar:not(.open)').length, zz = document.querySelectorAll('.tag.zz').length; if (g.s.link[id] !== -1) res.pairs++; g.tap(id); await sl(60); res.gates += closed - document.querySelectorAll('.gatebar:not(.open)').length; } await sl(260); if (guard === 30) res.shot = 1; } await sl(1500); return [g.over, !!document.querySelector('#overlay:not([hidden]) .panel-win'), res.pairs, res.gates, document.querySelectorAll('.rope, .tag').length, g.view.traffic.squeezes]; })()", "log": "hard 35 played out: over, win, pairs driven, barriers opened, ropes+badges left, squeezes (want true,true,3,2,0,0)" },
+    { "shot": "ob-hard35-win.png" }
+  ]
+}

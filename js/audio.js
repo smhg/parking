@@ -939,6 +939,26 @@ const SFX = {
     tone(g, g.sfx, { t: t + 0.16, dur: 0.2, f: note('C7'), vol: 0.03, a: 0.003 });
   },
 
+  // A sleeping vehicle is tapped: one soft snore, in and out.
+  snore(g, t) {
+    patch(g, g.sfx, { t, dur: 0.5, src: 'triangle', f: [[0, 105], [0.2, 150], [0.5, 92]], env: [[0, 0], [0.14, 1], [0.3, 0.55], [0.5, 0]], vol: 0.16 });
+    patch(g, g.sfx, { t: t + 0.26, dur: 0.24, src: 'noise', env: [[0, 0], [0.08, 1], [0.24, 0]], vol: 0.035, fx: { type: 'bandpass', f: 1800, q: 1 } });
+  },
+
+  // A sleeping vehicle wakes up: three quick notes up.
+  wake(g, t) {
+    tone(g, g.sfx, { t, dur: 0.09, type: 'triangle', f: note('E5'), vol: 0.13, hold: true, a: 0.005, r: 0.03 });
+    tone(g, g.sfx, { t: t + 0.1, dur: 0.09, type: 'triangle', f: note('G5'), vol: 0.14, hold: true, a: 0.005, r: 0.03 });
+    tone(g, g.sfx, { t: t + 0.2, dur: 0.3, type: 'triangle', f: note('C6'), vol: 0.15, a: 0.005 });
+  },
+
+  // A barrier opens: a motor winding up, a clack, a bright note.
+  gate(g, t) {
+    patch(g, g.sfx, { t, dur: 0.28, src: 'triangle', f: [[0, 180], [0.26, 420]], env: [[0, 0], [0.02, 1], [0.24, 0.8], [0.28, 0]], vol: 0.1 });
+    patch(g, g.sfx, { t: t + 0.28, dur: 0.02, src: 'noise', a: 0.001, vol: 0.2, fx: { type: 'bandpass', f: 2400, q: 1.2 } });
+    tone(g, g.sfx, { t: t + 0.3, dur: 0.3, type: 'triangle', f: note('G5'), vol: 0.12, a: 0.004 });
+  },
+
   // Daily gift: quick pentatonic run up into a ringing chord.
   gift(g, t) {
     for (let i = 0; i < 8; i++) {

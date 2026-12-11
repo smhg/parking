@@ -39,10 +39,30 @@ progress in `localStorage`. Game text in Dutch and Hungarian.
 - The first figure in the queue boards the vehicle of its type that was driven out earliest and
   still has a free seat (if that one is still on its way, the queue waits). So the outcome never
   depends on animation timing.
-- Stuck = every bay holds a waiting vehicle and the first figure fits none. A dialog then offers
-  undo, whistle, extra bay or restart. There are no lives and no timers.
+- Stuck = the first figure fits none of the waiting vehicles and nothing that could leave the lot has
+  a bay to go to (every bay is taken, or one is free and only a roped pair could leave). A dialog
+  then offers undo, whistle, extra bay or restart. There are no lives and no timers.
 - Stars: 3 without help, 2 if a hint or undo was used, 1 if whistle, extra bay or lift was used.
 - Coins: first win 10 + 5 per star (+10 on a "big" level, every fifth); replays 5 or 2.
+
+### Obstacles
+
+Added 2026-12-11 after comparing with other games of the genre (Bus Jam, Crowd Express, Bus Out):
+until then a level only got harder by getting bigger. Three things can keep a vehicle in the lot
+besides a vehicle in front of it. None of them has a timer; all of them count moves.
+
+| obstacle | on screen | rule |
+|---|---|---|
+| sleeper | greyed vehicle, dark badge with "z" and a number | cannot leave until that many vehicles have left the lot; the number counts down with every vehicle that leaves (a pair counts for two) |
+| roped pair | a rope with two knots between two neighbouring vehicles | a tap on either sends both: one drives out, the other follows. Both must be able to leave and they need two free bays |
+| barrier and key | red and white boom outside one or two lanes of an edge, with a coloured lock; one vehicle carries a key of that colour | nobody leaves through those lanes until the vehicle with the key has left the lot |
+
+A vehicle has one part at most (asleep, roped, or key) and a mystery vehicle has none. A tap on a
+sleeper makes it stir and snore; a tap on a pair that cannot leave bumps the one that is held.
+
+Each of these only ever lets go as vehicles leave, never takes hold again. So a lot that can be
+emptied in some order can still be emptied after any moves (bays aside): the player can run out of
+bays, but never ends up with free bays and nothing to tap. `dev/test-core.mjs` checks this.
 
 Boosters (start stock / price in coins when the stock is empty; buying is automatic on use):
 
@@ -56,11 +76,15 @@ Boosters (start stock / price in coins when the stock is empty; buying is automa
 
 Booster details: undo keeps an extra bay that was opened in between; undo does not reach back past
 a whistle; the whistle is only usable when it would change the queue; the lift is only charged when
-it actually lifts a blocked vehicle.
+it actually lifts a vehicle that could not simply drive out. The lift takes one vehicle whatever
+holds it: a sleeper, a vehicle behind a barrier, or one of a roped pair (the rope is cut and the
+other one stays behind as an ordinary vehicle). Undo puts a pair back as a pair, closes a barrier
+again and sets the sleep counts back.
 
 Other features: daily gift with a streak (coins, every third day a booster), tutorial finger on the
 first two levels of a track, free idle hint after 12 s on the easy track, mystery vehicles (type
-hidden until nothing is in front of them; normal from level 14, hard from level 4), level list with
+hidden until nothing is in front of them; normal from level 14, hard from level 4), an explanation
+the first time a mystery vehicle, sleeper, rope or barrier turns up, level list with
 stars per track, sound effects and music (both synthesized), vibration, confetti.
 
 ## Levels (`js/core/generator.js`)
@@ -70,12 +94,27 @@ construction:
 
 1. Fill the lot with random vehicles, rejecting any placement after which the lot could no longer be
    emptied (no two vehicles waiting on each other).
-2. Pick one random order in which the lot can be emptied and hand out types evenly.
-3. Play that order with only `window` bays in use and write down who boards: that is the queue.
-4. The level gets `slots` bays, more than `window`; the difference is the room for mistakes.
-5. A simple simulated player (takes a vehicle of the type at the front when one can leave, else a
+2. Hand out the obstacles (`addObstacles()`), in turns: a pair, a barrier, a sleeper, a pair, ...
+   Each is only kept if the lot can still be emptied with it. Pairs are two vehicles that stand
+   against each other; a barrier takes the busiest lanes first and a random vehicle as its key; a
+   sleeper sleeps longer than the vehicles in front of it would have kept it anyway. At most 45 % of
+   the vehicles get a part, so a small lot gets one of each kind rather than many of one.
+3. Pick one random order in which the lot can be emptied and hand out types evenly.
+4. Play that order with only `window` bays in use and write down who boards: that is the queue.
+5. The level gets `slots` bays, more than `window`; the difference is the room for mistakes.
+6. A simple simulated player (takes a vehicle of the type at the front when one can leave, else a
    random one) plays the candidate 60 times; candidates are re-rolled until its win rate falls in the
-   track's band, which keeps the difficulty curve even.
+   track's band, which keeps the difficulty curve even. Because of this band the obstacles do not
+make that simple player lose more often: they add things to think about, not a lower win rate. To
+make a track harder in that sense, lower its band in `band()`.
+
+`OBSTACLES` holds from which level a track has how many of each (they arrive one at a time):
+
+| track | sleepers | roped pairs | barriers | longest sleep |
+|---|---|---|---|---|
+| easy | 1 from level 16, 2 from 40 | 1 from 28 | 1 from 44 | 5 |
+| normal | 1 from 8, 2 from 18, 3 from 36 | 1 from 17, 2 from 30 | 1 from 26, 2 from 44 | 9 |
+| hard | 1 from 6, 2 from 12, 3 from 24, 4 from 40 | 1 from 11, 2 from 20, 3 from 34 | 1 from 16, 2 from 30 | 12 |
 
 `params()` holds the curve per track (density, number of types, bays, window, how mixed the queue
 is, how many vehicles point the long way, share of mystery vehicles): easy 2 to 4 types and 5 bays,
@@ -90,10 +129,12 @@ smaller device**: an 800x1280 tablet gets everything, a 412x880 phone stops at 6
 the URL pretends to be such a device. Levels go on forever; the curve flattens after the last step.
 
 **`GEN_VERSION` and the ladder must not change** once the children have progress: it would change
-every level.
+every level. The same goes for `OBSTACLES`: it changes every level from the first obstacle on. (When
+the obstacles were added, `GEN_VERSION` stayed 1: the levels before a track's first obstacle are
+exactly what they were, the ones after it are new.)
 
 `js/core/solver.js` is a depth-first search with a dead-position memo; it drives the hint booster and
-the tests.
+the tests. A move is the id of the vehicle to tap; with a roped pair the partner leaves too.
 
 ## Code map
 
@@ -132,6 +173,10 @@ track and is a capsule shape for the checks. Three rules keep them apart:
 Vehicles still parked in the lot are no obstacle for vehicles on the road. If a vehicle were stuck
 for 5 s it squeezes through (safety net; `dev/tests/traffic.json` counts these: 0).
 
+A drive is over when the vehicle is within 0.01 of the end of its track. (Until 2026-12-11 it had to
+reach the end exactly, while a step shorter than 0.01 is not taken: about 1 drive in 400 stopped a
+hair short and never arrived, so its figures never boarded and the level could not be finished.)
+
 The rules state always matches the screen: a figure boards in the rules when its hop starts, a bay is
 freed when its full vehicle starts to leave. `Game.gen` is bumped on undo/restart/redraw so that
 animations still in flight are ignored.
@@ -161,7 +206,8 @@ node dev/cdp.mjs dev/tests/smoke.json   # headless Chrome run; screenshots land 
 - `dev/tests/*.json`: `smoke` (home, level 1, autoplay a level), `tour` (window resizes, hint,
   stuck dialog, boosters, menus, Hungarian), `soak` (five levels with undo and redraws fired at
   intervals), `fixes` (undo after an extra bay, lift on a mystery vehicle, redraw right after a
-  win), `traffic` (four levels tapped as fast as possible: closest approach of two moving vehicles,
+  win), `obstacles` (first sleeper and its explanation, a tap on a sleeper, the lift on one of a
+  pair and undo after it, a large hard level with all three played out), `traffic` (four levels tapped as fast as possible: closest approach of two moving vehicles,
   longest wait, vehicles that had to squeeze through), `jam` (stops at the first stuck vehicles and
   prints who waits for whom), `look` (screenshots of road, bays and lot floor, largest lot), `sizes`
   (phone and iPad screenshots), `ninja` (the ninja theme: home, theme picker, a level played to
@@ -187,6 +233,12 @@ this game's offline files until its next online start; they need the same one-li
 2026-12-11: first version. Verified in headless Chrome (portrait and landscape, both themes, both
 languages, offline). Not yet tried by the children or on the real tablets: nobody has listened to
 the sounds and music yet, and touch feel and speed on the slower tablet are unknown.
+
+2026-12-11, later: obstacles (sleepers, roped pairs, barriers with a key). Checked with the core test
+(60 levels per track, also as a 6x6 and a 8x7 device gets them) and in headless Chrome
+(`dev/tests/obstacles.json`). Not seen by the children yet: whether the badges, ropes and barriers
+are clear enough on the smallest cells (48 px), and whether the easy track should have them at
+all, is to be found out. Their three sounds (snore, wake, barrier) have not been listened to either.
 
 2026-12-11, later: ninja theme added. Verified in headless Chrome (art preview, a level played to the
 end, largest lot, lift) and with the offline measurements of `dev/audio-test.html?offline` (levels and lengths of every ninja

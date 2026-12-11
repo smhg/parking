@@ -170,6 +170,20 @@ svg { display: block; }
 .qm { position: absolute; left: 50%; top: 50%; width: 46%; aspect-ratio: 1; translate: -50% -50%; pointer-events: none; }
 .qm svg { width: 100%; height: 100%; }
 @keyframes pop-in { from { scale: .3; opacity: 0; } }
+/* obstacles: a badge in the middle of a vehicle (asleep, or carrying a key), the rope between a pair, a barrier */
+.tag { position: absolute; left: 50%; top: 50%; width: 62%; aspect-ratio: 1; translate: -50% -50%; pointer-events: none; }
+.tag svg { width: 100%; height: 100%; overflow: visible; }
+.veh.asleep > svg { filter: saturate(.4) brightness(.84); }
+.veh.hint { z-index: 1; }
+.rope { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
+.rope svg { width: 100%; height: 100%; overflow: visible; }
+.veh[data-lot="0"] { z-index: 3; } /* on its way or in a bay: above everything that is parked */
+.gatebar { position: absolute; left: 0; top: 0; pointer-events: none; }
+.gatebar svg { width: 100%; height: 100%; overflow: visible; }
+.gatebar .boom { transform-box: fill-box; transform-origin: 0 50%; transition: transform .4s ease-in; }
+.gatebar .padlock { transform-box: fill-box; transform-origin: 50% 50%; transition: scale .25s ease-in, opacity .25s; }
+.gatebar.open .boom { transform: scaleX(.13); }
+.gatebar.open .padlock { scale: .2; opacity: 0; }
 .qcount {
   position: absolute; left: 0; top: 0; padding: 4px 12px; border-radius: 20px; background: var(--outline); color: #fff;
   font-size: 22px; pointer-events: none;

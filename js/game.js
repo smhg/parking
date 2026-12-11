@@ -51,7 +51,7 @@ export class Game {
     this.view.build(this.s);
     this.setLift(false);
     this.resume();
-    if (this.hinted && this.s.lot[this.hinted.id]) this.view.hint(this.level.vehicles[this.hinted.id], this.hinted.finger);
+    if (this.hinted && this.s.lot[this.hinted.id]) this.drawHint();
     this.touch();
     // the redraw cancelled a win that was about to be announced: announce it again
     if (this.over && !this.announced && M.isWon(this.s)) { this.over = false; this.checkEnd(); }
@@ -82,21 +82,37 @@ export class Game {
   // ---------- moves ----------
   async tap(id) {
     if (this.over) return;
-    const v = this.level.vehicles[id];
+    const V = this.level.vehicles;
+    const v = V[id];
     const armed = this.liftArmed;
     const before = M.clone(this.s);
     let lifted = false;
-    let r = M.tapVehicle(this.s, id, false, (free) => this.view.pickBay(v, free, false));
-    if (!r.ok && r.reason === 'blocked' && armed) {
+    const bay = (lift) => (vid, free) => this.view.pickBay(V[vid], free, lift);
+    let r = M.tapVehicle(this.s, id, false, bay(false));
+    // The lift takes this one vehicle, whatever holds it: something in its way, a barrier, sleep, or a roped
+    // partner (that cannot leave, or that there is no second bay for).
+    if (!r.ok && r.reason !== 'gone' && armed) {
       if (M.freeSlot(this.s) === -1) r = { ok: false, reason: 'full' };
       else if (!this.hooks.take('lift')) { this.setLift(false); return; }
-      else { r = M.tapVehicle(this.s, id, true, (free) => this.view.pickBay(v, free, true)); lifted = r.ok; if (lifted) this.used.lift++; }
+      else { r = M.tapVehicle(this.s, id, true, bay(true)); lifted = r.ok; if (lifted) this.used.lift++; }
     }
     if (armed) this.setLift(false);
     this.touch();
     if (!r.ok) {
-      if (r.reason === 'blocked') { audio.sfx('bump', { type: this.s.revealed[id] ? v.type : undefined, len: v.len }); this.hooks.buzz([12, 40, 12]); this.view.bump(v, r.free, r.blocker); }
-      if (r.reason === 'full') { audio.sfx('full'); this.hooks.buzz(30); this.view.nope(); this.hooks.onToast('toastFull'); }
+      const held = V[r.id ?? id]; // of a roped pair it may be the other one that cannot leave
+      if (r.reason === 'blocked') {
+        audio.sfx('bump', { type: this.s.revealed[held.id] ? held.type : undefined, len: held.len });
+        this.hooks.buzz([12, 40, 12]);
+        this.view.bump(held, r.free, r.blocker, r.gate);
+      }
+      if (r.reason === 'asleep') { audio.sfx('snore'); this.hooks.buzz(25); this.view.stir(held); }
+      if (held !== v && (r.reason === 'blocked' || r.reason === 'asleep')) this.view.stir(v);
+      if (r.reason === 'full') {
+        audio.sfx('full');
+        this.hooks.buzz(30);
+        this.view.nope();
+        this.hooks.onToast(M.freeSlot(this.s) === -1 ? 'toastFull' : 'toastTwo');
+      }
       return;
     }
     this.history.push(before);
@@ -105,22 +121,42 @@ export class Game {
     this.view.clearHint();
     this.hinted = null;
     this.hooks.onMove();
-    if (!before.revealed[id]) this.view.reveal(v); // a mystery vehicle taken out with the lift
-    const voice = { type: v.type, len: v.len };
-    audio.sfx(lifted ? 'lift' : 'go', voice);
     this.hooks.buzz(10);
     const gen = this.gen;
+    // What the leaving vehicles set free: a barrier, sleepers one count closer to waking, mystery vehicles.
+    this.level.barriers.forEach((b, k) => {
+      if (before.lot[b.key] && !this.s.lot[b.key]) { this.view.openBarrier(k); audio.sfx('gate'); }
+    });
+    let woke = false;
+    for (const o of V) {
+      if (!o.sleep || !this.s.lot[o.id]) continue;
+      const n = M.sleepLeft(this.s, o.id);
+      if (n === M.sleepLeft(before, o.id)) continue;
+      this.view.setSleep(o, n);
+      if (n === 0) woke = true;
+    }
+    if (woke) sleep(180).then(() => { if (gen === this.gen) audio.sfx('wake'); });
     const reveals = M.revealable(this.s);
     for (const rid of reveals) this.s.revealed[rid] = true;
     if (reveals.length) {
       sleep(260).then(() => {
         if (gen !== this.gen) return;
         audio.sfx('reveal');
-        for (const rid of reveals) this.view.reveal(this.level.vehicles[rid]);
+        for (const rid of reveals) this.view.reveal(V[rid]);
       });
     }
+    await Promise.all(r.out.map((o) => this.drive(o.id, o.slot, lifted, !before.revealed[o.id])));
+  }
+
+  // One vehicle on its way from the lot to its bay.
+  async drive(id, slot, lifted, hidden) {
+    const v = this.level.vehicles[id];
+    const gen = this.gen;
+    if (hidden) this.view.reveal(v); // a mystery vehicle taken out with the lift
+    const voice = { type: v.type, len: v.len };
+    audio.sfx(lifted ? 'lift' : 'go', voice);
     const quiet = lifted ? null : audio.siren?.(v.type); // police, fire engine and ambulance drive with their siren on
-    const ok = await this.view.exit(v, r.slot, lifted);
+    const ok = await this.view.exit(v, slot, lifted);
     quiet?.();
     if (!ok || gen !== this.gen) return;
     M.arrive(this.s, id);
@@ -204,7 +240,10 @@ export class Game {
       const c = M.clone(s); // only when it would really change the order of the queue
       return M.sortQueue(c) && c.queue.some((t, i) => t !== s.queue[i]);
     }
-    if (kind === 'lift') return M.freeSlot(s) !== -1 && M.lotIds(s).some((id) => !M.pathInfo(s, id).exit);
+    if (kind === 'lift') { // a free bay, and a vehicle that cannot simply drive out
+      const room = M.freeCount(s);
+      return room > 0 && M.lotIds(s).some((id) => { const u = M.unitOf(s, id); return !u.ok || u.ids.length > room; });
+    }
     return true;
   }
 
@@ -269,7 +308,7 @@ export class Game {
         audio.sfx('hint');
       }
       this.hinted = { id: r.path[0], finger: free ? !!this.opts.fingerHints : true };
-      this.view.hint(this.level.vehicles[r.path[0]], this.hinted.finger);
+      this.drawHint();
       return true;
     }
     if (!free) {
@@ -279,12 +318,17 @@ export class Game {
     return false;
   }
 
+  drawHint() {
+    const mate = this.s.link[this.hinted.id];
+    this.view.hint(this.level.vehicles[this.hinted.id], this.hinted.finger, mate === -1 ? null : this.level.vehicles[mate]);
+  }
+
   // Test helper: play the solver's moves.
   async autoplay(delay = 500) {
     while (!this.over) {
       const r = solve(this.s);
       if (!r.solvable || !r.path.length) { await sleep(300); if (M.isStuck(this.s)) return false; continue; }
-      if (M.freeSlot(this.s) !== -1) await this.tap(r.path[0]);
+      if (M.unitSize(this.s, r.path[0]) <= M.freeCount(this.s)) await this.tap(r.path[0]);
       await sleep(delay);
     }
     return true;

@@ -120,14 +120,19 @@ function startLevel(diff, n) {
   });
   renderBoosters();
   updateCoins();
-  const tip = n <= 3 && !save.seen['tut' + n] ? 'tut' + n
-    : level.vehicles.some((v) => v.mystery) && !save.seen.mystery ? 'tutMystery'
-    : level.hard ? 'hardLevel' : null;
+  // one explanation per level: the first three levels, then each new thing the first time it turns up
+  const news = [
+    ['mystery', 'tutMystery', level.vehicles.some((v) => v.mystery)],
+    ['sleep', 'tutSleep', level.vehicles.some((v) => v.sleep)],
+    ['rope', 'tutRope', level.vehicles.some((v) => v.link !== -1)],
+    ['key', 'tutKey', level.barriers.length > 0],
+  ].find(([seen, , here]) => here && !save.seen[seen]);
+  const tip = n <= 3 && !save.seen['tut' + n] ? 'tut' + n : news ? news[1] : level.hard ? 'hardLevel' : null;
   clearTimeout(toastTimer);
   $('#toast').hidden = true;
   if (tip) {
-    toast(tip, tip === 'hardLevel' ? 2200 : 5200);
-    if (tip.startsWith('tut')) { save.seen[tip === 'tutMystery' ? 'mystery' : tip] = true; persist(); }
+    toast(tip, tip === 'hardLevel' ? 2200 : news && tip === news[1] ? 6500 : 5200);
+    if (tip.startsWith('tut')) { save.seen[news && tip === news[1] ? news[0] : tip] = true; persist(); }
   }
 }
 
