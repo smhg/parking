@@ -9,7 +9,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const BOARD_STEP = 85;
 
 export class Game {
-  // hooks: take(kind) -> bool (uses up one booster, or says no), onWin(result), onStuck(), onToast(key), buzz(pattern), onMove()
+  // hooks: take(kind) -> bool (uses up one booster, or says no), has(kind) -> bool (one in stock or enough coins),
+  //        onWin(result), onStuck(), onToast(key), buzz(pattern), onMove()
   constructor(view, hooks) {
     this.view = view;
     this.hooks = hooks;
@@ -26,6 +27,8 @@ export class Game {
     this.moves = 0;
     this.over = false;
     this.liftArmed = false;
+    this.hinted = null;
+    this.announced = false;
     this.flights = {};
     this.reset();
     this.view.setLevel(level, this.s);
@@ -48,6 +51,10 @@ export class Game {
     this.view.build(this.s);
     this.setLift(false);
     this.resume();
+    if (this.hinted && this.s.lot[this.hinted.id]) this.view.hint(this.level.vehicles[this.hinted.id], this.hinted.finger);
+    this.touch();
+    // the redraw cancelled a win that was about to be announced: announce it again
+    if (this.over && !this.announced && M.isWon(this.s)) { this.over = false; this.checkEnd(); }
   }
 
   // After a redraw: full vehicles that were about to leave do so, and boarding continues.
@@ -95,6 +102,7 @@ export class Game {
     if (this.history.length > 60) this.history.shift();
     this.moves++;
     this.view.clearHint();
+    this.hinted = null;
     this.hooks.onMove();
     if (!before.revealed[id]) this.view.reveal(v); // a mystery vehicle taken out with the lift
     audio.sfx(lifted ? 'lift' : 'go');
@@ -156,7 +164,11 @@ export class Game {
       this.over = true;
       clearTimeout(this.idleTimer);
       const gen = this.gen;
-      sleep(750).then(() => { if (gen === this.gen) this.hooks.onWin(this.result()); });
+      sleep(750).then(() => {
+        if (gen !== this.gen) return;
+        this.announced = true;
+        this.hooks.onWin(this.result());
+      });
       return;
     }
     clearTimeout(this.stuckTimer);
@@ -183,7 +195,10 @@ export class Game {
     const s = this.s;
     if (kind === 'undo') return this.history.length > 0;
     if (kind === 'slot') return s.extra < M.MAX_EXTRA_SLOTS;
-    if (kind === 'whistle') return s.order.some((id) => !M.isFull(s, id)) && s.qi < s.queue.length;
+    if (kind === 'whistle') {
+      const c = M.clone(s); // only when it would really change the order of the queue
+      return M.sortQueue(c) && c.queue.some((t, i) => t !== s.queue[i]);
+    }
     if (kind === 'lift') return M.freeSlot(s) !== -1 && M.lotIds(s).some((id) => !M.pathInfo(s, id).exit);
     return true;
   }
@@ -197,15 +212,24 @@ export class Game {
       if (kind === 'lift' && M.freeSlot(this.s) === -1) { this.view.nope(); this.hooks.onToast('toastFull'); }
       return false;
     }
-    if (kind === 'lift') { this.setLift(true); this.hooks.onToast('toastLift'); audio.sfx('tap'); return true; }
+    if (kind === 'lift') {
+      if (!this.hooks.has('lift')) { audio.sfx('full'); this.hooks.onToast('toastCoins'); return false; }
+      this.setLift(true);
+      this.hooks.onToast('toastLift');
+      return true;
+    }
     if (kind === 'hint') return this.showHint(false);
     if (!this.hooks.take(kind)) return false;
     this.used[kind]++;
     this.stuckShown = false;
     if (kind === 'undo') {
+      const extra = this.s.extra;
       this.s = this.history.pop();
+      while (this.s.extra < extra) M.addSlot(this.s); // an extra bay that was opened since then stays open
       this.reset();
       this.view.sync(this.s);
+      this.hinted = null;
+      this.liftArmed = false;
       audio.sfx('undo');
       this.resume();
     } else if (kind === 'slot') {
@@ -215,6 +239,7 @@ export class Game {
       this.checkEnd();
     } else if (kind === 'whistle') {
       M.sortQueue(this.s);
+      this.history = []; // undo does not reach back past a whistle (it would un-blow it)
       this.view.syncQueue(this.s, true);
       audio.sfx('whistle');
       this.pump();
@@ -238,7 +263,8 @@ export class Game {
         this.used.hint++;
         audio.sfx('hint');
       }
-      this.view.hint(this.level.vehicles[r.path[0]], free ? this.opts.fingerHints : true);
+      this.hinted = { id: r.path[0], finger: free ? !!this.opts.fingerHints : true };
+      this.view.hint(this.level.vehicles[r.path[0]], this.hinted.finger);
       return true;
     }
     if (!free) {

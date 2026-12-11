@@ -89,6 +89,7 @@ const game = new Game(view, {
     updateCoins();
     return true;
   },
+  has: (kind) => save.boosters[kind] > 0 || save.coins >= PRICES[kind],
   onWin: (result) => showWin(result),
   onStuck: () => showStuck(),
   onToast: (key) => toast(key),
@@ -112,6 +113,7 @@ function startLevel(diff, n) {
     fingerHints: tutorial || diff === 'easy',
   });
   renderBoosters();
+  updateCoins();
   const tip = n <= 3 && !save.seen['tut' + n] ? 'tut' + n
     : level.vehicles.some((v) => v.mystery) && !save.seen.mystery ? 'tutMystery'
     : level.hard ? 'hardLevel' : null;

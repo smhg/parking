@@ -1,0 +1,16 @@
+{
+  "url": "index.html?debug",
+  "size": [800, 1280],
+  "steps": [
+    { "eval": "IN.save.seen = { tut1: 1, tut2: 1, tut3: 1, mystery: 1 }; IN.save.coins = 500; IN.startLevel('hard', 30)" },
+    { "wait": 500 },
+    { "eval": "(async () => { const g = IN.game; const sl = (ms) => new Promise(r => setTimeout(r, ms)); const r = IN.solve(g.s); g.tap(r.path[0]); await sl(1500); g.use('slot'); await sl(300); const baysBefore = g.s.dock.length; g.use('undo'); await sl(300); return [baysBefore, g.s.dock.length, document.querySelectorAll('.bay:not(.locked)').length]; })()", "log": "bays before undo, after undo, unlocked on screen (want 5,5,5)" },
+    { "eval": "(async () => { const g = IN.game; const sl = (ms) => new Promise(r => setTimeout(r, ms)); const v = g.level.vehicles.find((v) => v.mystery && g.s.lot[v.id]); g.use('lift'); await sl(100); const armed = g.liftArmed; g.tap(v.id); await sl(2500); const el = g.view.veh[v.id]; return [armed, g.liftArmed, !!el, el ? !!el.querySelector('.qm') : null, el ? el.querySelector('use').getAttribute('href') : null, g.used.lift]; })()", "log": "lift on mystery: armed, armed after, element, still has ?, art, lifts used (want true,false,true,false,#veh-N-L,1)" },
+    { "shot": "fix-lift-mystery.png" },
+    { "eval": "(async () => { const g = IN.game; const sl = (ms) => new Promise(r => setTimeout(r, ms)); g.use('lift'); await sl(50); g.use('undo'); await sl(200); return [g.liftArmed, document.querySelector('.playfield').classList.contains('picking')]; })()", "log": "lift armed then undo: armed, rings (want false,false)" },
+    { "eval": "IN.startLevel('easy', 1)" },
+    { "wait": 300 },
+    { "eval": "(async () => { const g = IN.game; const sl = (ms) => new Promise(r => setTimeout(r, ms)); const coins = IN.save.coins; while (!g.over) { const r = IN.solve(g.s); if (r.solvable && r.path.length && g.s.dock.includes(null)) g.tap(r.path[0]); await sl(150); } g.resync(); await sl(1500); const afterFirst = IN.save.coins - coins; g.resync(); await sl(1500); return [!!document.querySelector('.panel-win'), afterFirst, IN.save.coins - coins, IN.save.progress.easy.done]; })()", "log": "rotate right after the last vehicle left: win shown, reward, reward after a second rotate, levels done (want true,25,25,1)" },
+    { "shot": "fix-win-after-rotate.png" }
+  ]
+}

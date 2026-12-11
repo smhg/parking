@@ -252,6 +252,7 @@ export class BoardView {
     const end = this.bayCenter(slot, v.len);
     const ds = BAY.cell / this.cell;
     const [dx, dy] = DIRS[v.dir];
+    const parked = (ok) => { if (ok) this.setPips(slot, 0, capacity(v), theme().types[v.type].color); return ok; };
     if (lifted) {
       const lift = document.createElement('div');
       lift.className = 'lift';
@@ -264,7 +265,7 @@ export class BoardView {
         { ...end, hx: 0, hy: -1, s: ds * 1.22, d: dist * 1.05 },
         { ...end, hx: 0, hy: -1, s: ds, d: dist * 1.25 },
       ];
-      return this.run(el, this.frames(el, nodes), { duration: 700 + dist * 0.7, easing: 'ease-in-out' }).then((ok) => { lift.remove(); return ok; });
+      return this.run(el, this.frames(el, nodes), { duration: 700 + dist * 0.7, easing: 'ease-in-out' }).then((ok) => { lift.remove(); return parked(ok); });
     }
     const pts = [start];
     if (v.dir === 'U') pts.push({ x: start.x, y: LANE.top });
@@ -277,7 +278,7 @@ export class BoardView {
     }
     pts.push({ x: end.x, y: LANE.top }, end);
     const { nodes, total } = this.route(pts, 1, ds);
-    return this.run(el, this.frames(el, nodes), { duration: Math.max(420, (total / SPEED) * 1000), easing: 'cubic-bezier(.4,.05,.5,1)' });
+    return this.run(el, this.frames(el, nodes), { duration: Math.max(420, (total / SPEED) * 1000), easing: 'cubic-bezier(.4,.05,.5,1)' }).then(parked);
   }
 
   // The full vehicle backs out of its bay and drives off; the element removes itself.
@@ -324,6 +325,7 @@ export class BoardView {
     if (!el) return;
     el.querySelector('.qm')?.remove();
     el.querySelector('svg').outerHTML = vehicleSvg(v.type, v.len);
+    if (el.dataset.lot !== '1') return; // already driving: no pulse, it would fight the drive
     const base = el.style.transform;
     const anim = el.animate([{ transform: base }, { transform: base + ' scale(1.18)' }, { transform: base }], { duration: 380, easing: 'ease-out' });
     this.anims.add(anim);

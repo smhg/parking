@@ -36,7 +36,8 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      // only our own old stores: other games on the same site (same origin) keep theirs
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('instappen-') && k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

@@ -38,6 +38,10 @@ Boosters (start stock / price in coins when the stock is empty; buying is automa
 | slot | opens one of the two locked extra bays (also by tapping a locked bay) | 2 | 50 |
 | lift | take any blocked vehicle out through the air (needs a free bay) | 2 | 60 |
 
+Booster details: undo keeps an extra bay that was opened in between; undo does not reach back past
+a whistle; the whistle is only usable when it would change the queue; the lift is only charged when
+it actually lifts a blocked vehicle.
+
 Other features: daily gift with a streak (coins, every third day a booster), tutorial finger on the
 first two levels of a track, free idle hint after 12 s on the easy track, mystery vehicles (type
 hidden until nothing is in front of them; normal from level 14, hard from level 4), level list with
@@ -106,7 +110,9 @@ node dev/cdp.mjs dev/tests/smoke.json   # headless Chrome run; screenshots land 
 - `?debug` exposes `window.IN` (`IN.startLevel('hard', 30)`, `IN.game.autoplay()`, `IN.save`, ...).
 - `dev/tests/*.json`: `smoke` (home, level 1, autoplay a level), `tour` (landscape, rotation, hint,
   stuck dialog, boosters, menus, Hungarian), `soak` (five levels with undo and redraws fired at
-  intervals), `pwa` (needs the server on port 8377: caching, installability, offline reload).
+  intervals), `fixes` (undo after an extra bay, lift on a mystery vehicle, rotation right after a
+  win), `sizes` (phone and iPad screenshots), `pwa` (needs `python3 -m http.server 8377`: caching,
+  installability, offline reload).
 - `dev/preview.html?theme=<id>` shows all art of a theme; `dev/audio-test.html` has a button per
   sound; `dev/icon.html` renders the app icons (see the comment in the file).
 - The service worker is not registered on localhost unless the URL has `?sw`.
@@ -116,6 +122,11 @@ node dev/cdp.mjs dev/tests/smoke.json   # headless Chrome run; screenshots land 
 All paths are relative, so the game works from `https://<user>.github.io/<repo>/`. Serve the
 repository root of `main`. **Before every push that changes a game file, change `VERSION` in
 `sw.js`**; installed tablets only fetch new files when that name changes.
+
+All games under one `github.io` account share one cache storage (same origin). This game's service
+worker therefore only deletes caches whose name starts with `instappen-`. The older games
+(PoesjePuzzel, CatSoup, Lief) delete every cache but their own when they update, which would wipe
+this game's offline files until its next online start; they need the same one-line filter.
 
 ## Status
 

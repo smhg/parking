@@ -1,0 +1,17 @@
+{
+  "url": "index.html?debug",
+  "size": [412, 880],
+  "steps": [
+    { "wait": 400, "shot": "size-phone-home.png" },
+    { "eval": "IN.save.seen = { tut1: 1, tut2: 1, tut3: 1, mystery: 1 }; IN.startLevel('hard', 30)" },
+    { "wait": 600, "shot": "size-phone-game.png" },
+    { "size": [1024, 768] },
+    { "wait": 800, "shot": "size-ipad-land-game.png" },
+    { "eval": "IN.showStuck()" },
+    { "wait": 400, "shot": "size-ipad-land-stuck.png" },
+    { "eval": "IN.show('home'); document.querySelector('#overlay').hidden = true" },
+    { "wait": 400, "shot": "size-ipad-land-home.png" },
+    { "size": [768, 1024] },
+    { "wait": 500, "shot": "size-ipad-port-home.png" }
+  ]
+}
