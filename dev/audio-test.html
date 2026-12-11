@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instappen! audio test</title>
+<style>
+  body { font: 14px/1.35 system-ui, sans-serif; margin: 12px; background: #f6f3ea; color: #222; }
+  h1 { font-size: 16px; margin: 0 0 8px; }
+  h2 { font-size: 13px; margin: 10px 0 4px; }
+  button { font: inherit; padding: 6px 10px; margin: 2px; border-radius: 8px; border: 1px solid #999; background: #fff; }
+  button:active { background: #dde; }
+  label { margin-right: 12px; }
+  #result { font: bold 15px monospace; margin: 6px 0; }
+  #result.ok { color: #0a6b2d; }
+  #result.bad { color: #b00020; }
+  pre { font: 10.5px/1.25 monospace; margin: 4px 0; column-count: 2; column-gap: 24px; white-space: pre; }
+</style>
+</head>
+<body>
+<h1>Instappen! audio test</h1>
+<div id="result"></div>
+<pre id="out"></pre>
+
+<h2>Effects</h2>
+<div id="sfx"></div>
+<h2>Runs</h2>
+<div>
+  <button id="run-board">board run (6 seats)</button>
+  <button id="run-board10">10 figures boarding</button>
+  <button id="run-stars">3 stars</button>
+</div>
+<h2>Music</h2>
+<div id="tunes"></div>
+<div>
+  <label><input type="checkbox" id="sfx-on" checked> effects on</label>
+  <label><input type="checkbox" id="music-on" checked> music on</label>
+  <button id="run-auto">run auto test</button>
+</div>
+
+<script type="module">
+import { audio } from '../js/audio.js';
+
+const dbg = audio._debug;
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- buttons for listening by ear
+
+for (const name of dbg.sfxNames) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => { audio.unlock(); audio.sfx(name, { step: 0 }); };
+  $('sfx').append(b);
+}
+for (const id of [...dbg.tuneNames, null]) {
+  const b = document.createElement('button');
+  b.textContent = id === null ? 'stop music' : 'music: ' + id;
+  b.onclick = () => { audio.unlock(); audio.music(id); };
+  $('tunes').append(b);
+}
+const burst = async (name, n, gap, wrap) => {
+  audio.unlock();
+  for (let i = 0; i < n; i++) { audio.sfx(name, { step: wrap ? i % wrap : i }); await sleep(gap); }
+};
+$('run-board').onclick = () => burst('board', 6, 90);
+$('run-board10').onclick = () => burst('board', 10, 90, 5);
+$('run-stars').onclick = () => burst('star', 3, 350);
+$('sfx-on').onchange = (e) => audio.setSfx(e.target.checked);
+$('music-on').onchange = (e) => audio.setMusic(e.target.checked);
+$('run-auto').onclick = () => auto();
+
+// ---- measuring
+
+function stats(buf) {
+  const d = buf.getChannelData(0);
+  let peak = 0, at = 0, sum = 0, first = -1, last = -1;
+  for (let i = 0; i < d.length; i++) {
+    const a = Math.abs(d[i]);
+    if (a > peak) { peak = a; at = i / buf.sampleRate; }
+    sum += d[i] * d[i];
+    if (a > 0.001) { if (first < 0) first = i; last = i; }
+  }
+  // RMS over the sounding part only
+  let act = 0;
+  for (let i = Math.max(0, first); i <= last; i++) act += d[i] * d[i];
+  const n = last - first + 1;
+  return {
+    peak,
+    at,
+    rms: first < 0 ? 0 : Math.sqrt(act / n),
+    dur: first < 0 ? 0 : n / buf.sampleRate,
+  };
+}
+
+const fmt = (label, s) =>
+  `${label.padEnd(17)} peak ${s.peak.toFixed(3)}  rms ${s.rms.toFixed(3)}  ${(s.dur * 1000).toFixed(0).padStart(5)} ms`;
+
+async function offline(lines) {
+  let worst = 0;
+  const problems = [];
+  const check = (label, s, maxDur) => {
+    lines.push(fmt(label, s));
+    if (s.peak > worst) worst = s.peak;
+    if (!(s.peak > 0.01)) problems.push(label + ' is silent');
+    if (s.peak >= 1) problems.push(label + ' clips');
+    if (maxDur && s.dur > maxDur) problems.push(label + ' is too long');
+  };
+  // Effects start 1 s into the render: a brand-new context's limiter ducks the
+  // first few hundred milliseconds, which would make every reading too low.
+  lines.push('OFFLINE, each effect alone (through the full output chain)');
+  for (const name of dbg.sfxNames) {
+    check(name, stats(await dbg.render(3.5, [{ t: 1, sfx: name, opts: { step: 0 } }])), 1.6);
+  }
+  check('board step 5', stats(await dbg.render(3.5, [{ t: 1, sfx: 'board', opts: { step: 5 } }])), 1.6);
+  check('star step 2', stats(await dbg.render(3.5, [{ t: 1, sfx: 'star', opts: { step: 2 } }])), 1.6);
+  lines.push('OFFLINE, one full loop of each tune');
+  for (const id of dbg.tuneNames) {
+    const len = dbg.tuneLength(id);
+    const s = stats(await dbg.render(len, [{ t: 0, music: id }]));
+    check(`music ${id} ${len.toFixed(1)}s`, s);
+    lines.push(`  loudest moment at ${s.at.toFixed(2)} s`);
+  }
+  lines.push('OFFLINE, pile-ups');
+  const boards = [];
+  for (let i = 0; i < 10; i++) boards.push({ t: 1.5 + i * 0.09, sfx: 'board', opts: { step: i % 6 } });
+  check('10x board', stats(await dbg.render(4, boards)));
+  check('busy moment', stats(await dbg.render(5, [
+    { t: 0, music: 'city' }, ...boards,
+    { t: 1.5, sfx: 'depart' }, { t: 1.6, sfx: 'park' }, { t: 1.7, sfx: 'go' }, { t: 1.9, sfx: 'coin' },
+    { t: 2.0, sfx: 'win' }, { t: 2.45, sfx: 'star', opts: { step: 2 } },
+  ])));
+  const all = dbg.sfxNames.map((name) => ({ t: 1.5, sfx: name, opts: { step: 3 } }));
+  check('ALL 19 at once', stats(await dbg.render(5, [{ t: 0, music: 'city' }, ...all])));
+  check('ALL 19 x3 at once', stats(await dbg.render(5, [{ t: 0, music: 'animals' }, ...all, ...all, ...all])));
+  return { worst, problems };
+}
+
+async function auto() {
+  const out = $('out');
+  const res = $('result');
+  const lines = [];
+  res.className = '';
+  res.textContent = 'AUTO running...';
+  try {
+    audio.setSfx(true);
+    audio.setMusic(true);
+    audio.unlock();
+    const ctx = dbg.ctx;
+    if (!ctx) throw new Error('no AudioContext was created');
+    const an = ctx.createAnalyser();
+    an.fftSize = 32768;
+    dbg.output.connect(an);
+    const data = new Float32Array(an.fftSize);
+    const phases = {};
+    let phase = 'effects';
+    let maxLive = 0;
+    const poll = () => {
+      an.getFloatTimeDomainData(data);
+      let p = 0;
+      for (let i = 0; i < data.length; i++) { const a = Math.abs(data[i]); if (a > p) p = a; }
+      phases[phase] = Math.max(phases[phase] || 0, p);
+      maxLive = Math.max(maxLive, dbg.live);
+    };
+    const timer = setInterval(poll, 150);
+    const t0 = ctx.currentTime;
+
+    for (const name of dbg.sfxNames) { audio.sfx(name, { step: 1 }); await sleep(150); }
+    for (let i = 0; i < 6; i++) { audio.sfx('board', { step: i }); await sleep(90); }
+    await sleep(900);
+    poll(); phase = 'city';
+    audio.music('city');
+    await sleep(2600);
+    const playingCity = dbg.playing;
+    poll(); phase = 'animals';
+    audio.music('animals');
+    await sleep(2600);
+    const playingAnimals = dbg.playing;
+    poll(); phase = 'busy';
+    audio.sfx('depart'); audio.sfx('win'); audio.sfx('coin');
+    for (let i = 0; i < 10; i++) { audio.sfx('board', { step: i % 6 }); await sleep(90); }
+    await sleep(1200);
+    poll(); phase = 'stopped';
+    audio.setMusic(false);
+    await sleep(1200);
+    poll();
+    const afterStop = phases.stopped;
+    phases.stopped = 0;
+    await sleep(700);
+    poll();
+    clearInterval(timer);
+    const liveEnd = dbg.live;
+    const tail = phases.stopped;
+    audio.setMusic(true);
+    audio.music(null);
+    try { dbg.output.disconnect(an); } catch (e) { /* fine */ }
+
+    const peak = Math.max(phases.effects, phases.city, phases.animals, phases.busy);
+    lines.push('LIVE (AnalyserNode on the output)');
+    lines.push(`effects one by one  peak ${phases.effects.toFixed(3)}`);
+    lines.push(`music city          peak ${phases.city.toFixed(3)}  playing=${playingCity}`);
+    lines.push(`music animals       peak ${phases.animals.toFixed(3)}  playing=${playingAnimals}`);
+    lines.push(`music + pile-up     peak ${phases.busy.toFixed(3)}`);
+    lines.push(`after setMusic(off) fade ${afterStop.toFixed(3)}, then ${tail.toFixed(4)}`);
+    lines.push(`context ${ctx.state} ${ctx.sampleRate} Hz, ran ${(ctx.currentTime - t0).toFixed(1)} s`);
+    lines.push(`live sources: max ${maxLive}, at the end ${liveEnd}`);
+    lines.push('');
+
+    const off = await offline(lines);
+    const problems = off.problems.slice();
+    if (!(peak > 0)) problems.push('live output is silent');
+    if (peak >= 1) problems.push('live output clips');
+    if (!(phases.city > 0.005)) problems.push('city tune is silent');
+    if (!(phases.animals > 0.005)) problems.push('animals tune is silent');
+    if (tail > 0.002) problems.push('music did not stop');
+    if (liveEnd !== 0) problems.push('sources still live at the end: ' + liveEnd);
+    if (problems.length) {
+      res.className = 'bad';
+      res.textContent = `AUTO FAIL, peak=${peak.toFixed(3)}: ${problems.join('; ')}`;
+    } else {
+      res.className = 'ok';
+      res.textContent = `AUTO OK, peak=${peak.toFixed(3)} (offline worst ${off.worst.toFixed(3)})`;
+    }
+  } catch (e) {
+    res.className = 'bad';
+    res.textContent = 'AUTO ERROR: ' + (e && e.stack ? e.stack : e);
+  }
+  out.textContent = lines.join('\n');
+  document.title = res.textContent;
+}
+
+if (new URLSearchParams(location.search).has('auto')) auto();
+</script>
+</body>
+</html>

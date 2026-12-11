@@ -1,0 +1,16 @@
+{
+  "url": "index.html?debug",
+  "size": [800, 1280],
+  "steps": [
+    { "wait": 600, "shot": "home-portrait.png" },
+    { "clickSel": "#btn-play" },
+    { "wait": 2500, "shot": "easy1-start.png" },
+    { "eval": "IN.startLevel('normal', 16)" },
+    { "wait": 800, "shot": "normal16-start.png" },
+    { "eval": "IN.game.autoplay(350).then(() => 1)" , "wait": 3500 },
+    { "shot": "normal16-mid.png" },
+    { "until": "IN.game.over && document.querySelector('.panel-win')", "timeout": 90000 },
+    { "wait": 1800, "shot": "normal16-win.png" },
+    { "eval": "JSON.stringify(IN.save.progress)", "log": "progress" }
+  ]
+}

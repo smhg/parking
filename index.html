@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Instappen!</title>
+  <meta name="description" content="Puzzelspel: zet iedereen in de juiste auto.">
+  <meta name="theme-color" content="#8fd3f4">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="app">
+    <section id="home" class="screen">
+      <header class="bar">
+        <div class="coins"><span class="ico" data-icon="coin"></span><b data-coins>0</b></div>
+        <span class="grow"></span>
+        <button class="rbtn" id="btn-install" data-icon="install" data-t-label="install" hidden></button>
+        <button class="rbtn" data-open="settings" data-icon="gear" data-t-label="settings"></button>
+      </header>
+      <div class="home-art">
+        <svg id="hero" viewBox="0 0 400 240" aria-hidden="true"></svg>
+        <h1 class="logo" data-t="title">Instappen!</h1>
+      </div>
+      <div class="home-menu">
+        <div class="diffs" id="diffs" role="radiogroup"></div>
+        <button class="play" id="btn-play"><span class="ico" data-icon="play"></span><span id="play-label"></span></button>
+        <div class="tiles">
+          <button class="tile" data-open="themes"><span class="tile-art" id="theme-icon"></span><span data-t="themes"></span></button>
+          <button class="tile" data-open="levels"><span class="tile-art" data-icon="grid"></span><span data-t="levels"></span></button>
+          <button class="tile" data-open="gift" id="btn-gift"><span class="tile-art" data-icon="gift"></span><span data-t="gift"></span></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="game" class="screen" hidden>
+      <header class="bar">
+        <button class="rbtn" id="btn-home" data-icon="home" data-t-label="home"></button>
+        <button class="rbtn" id="btn-restart" data-icon="restart" data-t-label="again"></button>
+        <div class="lvl"><span id="lvl-label"></span><span id="lvl-hard" class="ico" data-icon="star" hidden></span></div>
+        <div class="coins"><span class="ico" data-icon="coin"></span><b data-coins>0</b></div>
+        <button class="rbtn" data-open="settings" data-icon="gear" data-t-label="settings"></button>
+      </header>
+      <div class="stage" id="stage"></div>
+      <div class="toast" id="toast" hidden></div>
+      <footer class="boosters" id="boosters"></footer>
+    </section>
+
+    <div class="overlay" id="overlay" hidden><div class="panel" id="panel"></div></div>
+    <div class="confetti" id="confetti" aria-hidden="true"></div>
+  </main>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "url": "index.html?debug",
+  "size": [1280, 800],
+  "steps": [
+    { "eval": "IN.save.seen = { tut1: 1, tut2: 1, tut3: 1, mystery: 1 }; IN.startLevel('normal', 30)" },
+    { "wait": 600, "shot": "soak-normal30-land.png" },
+    { "eval": "(async () => { const g = IN.game; const sl = (ms) => new Promise(r => setTimeout(r, ms)); const log = []; for (const [d, n] of [['easy', 1], ['easy', 7], ['normal', 30], ['hard', 12], ['hard', 45]]) { IN.startLevel(d, n); await sl(300); let steps = 0; while (!g.over && steps++ < 400) { const r = IN.solve(g.s); if (r.solvable && r.path.length && g.s.dock.includes(null)) { g.tap(r.path[0]); if (steps % 7 === 3) { await sl(120); g.use('undo'); } if (steps % 11 === 5) { await sl(60); g.resync(); } } await sl(steps % 3 ? 90 : 420); } await sl(1500); log.push(d + n + ':' + (document.querySelector('.panel-win') ? 'win' : 'NO WIN') + ' vehicles left ' + document.querySelectorAll('.veh').length + ' people left ' + document.querySelectorAll('.per').length); } return log; })()", "log": "soak" },
+    { "shot": "soak-end.png" },
+    { "eval": "IN.startLevel('hard', 20)" },
+    { "wait": 500 },
+    { "eval": "(async () => { const g = IN.game; for (let i = 0; i < 2; i++) { const r = IN.solve(g.s); g.tap(r.path[0]); await new Promise(r => setTimeout(r, 380)); } })()" },
+    { "shot": "hard20-land-boarding.png" },
+    { "size": [800, 1280] },
+    { "wait": 1200, "shot": "hard20-portrait.png" }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "url": "http://localhost:8377/index.html?debug&sw",
+  "size": [800, 1280],
+  "steps": [
+    { "until": "navigator.serviceWorker.controller !== null", "timeout": 15000 },
+    { "eval": "caches.keys().then(async (k) => k[0] + ': ' + (await (await caches.open(k[0])).keys()).length + ' files')", "log": "cache" },
+    { "cdp": ["Page.getInstallabilityErrors"], "log": "installability errors" },
+    { "cdp": ["Network.enable"] },
+    { "cdp": ["Network.emulateNetworkConditions", { "offline": true, "latency": 0, "downloadThroughput": 0, "uploadThroughput": 0 }] },
+    { "cdp": ["Page.reload"] },
+    { "wait": 1500 },
+    { "eval": "typeof IN === 'object' && !!document.querySelector('#hero').children.length", "log": "works offline after reload" },
+    { "clickSel": "#btn-play" },
+    { "wait": 1200, "shot": "offline-level.png" },
+    { "eval": "document.querySelectorAll('.veh').length", "log": "vehicles drawn offline" }
+  ]
+}
