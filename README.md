@@ -3,7 +3,7 @@
 A puzzle game for children: a parking lot full of vehicles, a queue of passengers, and only the
 vehicles that are not blocked can drive out to pick up their own passengers.
 
-- Two themes: city services and cute animals
+- Three themes: city services, cute animals and ninjas
 - Three difficulty tracks with endless generated levels
 - Dutch and Hungarian
 - Installable on a tablet (PWA), works offline, no accounts, no ads, nothing leaves the device

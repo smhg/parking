@@ -4,22 +4,23 @@
 //   audio.unlock()          call from a user gesture; creates/resumes the AudioContext
 //   audio.setSfx(on)        effects on/off
 //   audio.setMusic(on)      music on/off (the last requested tune resumes when turned on)
-//   audio.setTheme(themeId) 'city' | 'animals': which voices the effects use (engines, horns,
-//                           animal calls). Does not touch the music.
+//   audio.setTheme(themeId) 'city' | 'animals' | 'ninja': which voices the effects use (engines,
+//                           horns, animal calls, plucked strings). Does not touch the music.
 //   audio.sfx(name, opts)   one-shot effect, e.g. audio.sfx('board', { type: 2, step: 3 })
 //                           opts (all optional): type 0..5 (kind of vehicle/figure),
 //                           len 2|3 (vehicle length), step 0..5 (seat), last (seat that fills it)
 //   audio.siren(type)       quiet looping siren while an emergency vehicle drives (city:
-//                           police, fire, ambulance; nothing for the other kinds or the
-//                           animals). Returns a function that stops it; always callable.
+//                           police, fire, ambulance; nothing for the other kinds, the animals
+//                           or the ninjas). Returns a function that stops it; always callable.
 //   audio.sirensOff()       stops every running siren
-//   audio.music(themeId)    'city' | 'animals' | null: the background tune, a chiptune in
+//   audio.music(themeId)    'city' | 'animals' | 'ninja' | null: the background tune, a chiptune in
 //                           the manner of old tracker music, about 85 seconds per loop
 //
 // Every method is safe before unlock() and when Web Audio is missing (it does nothing).
 //
 // Kinds, in type order.  city: police, fire, ambulance, roadwork truck, bin lorry, tow truck.
 //                        animals: cat, bunny, chick, frog, fox, penguin.
+//                        ninja: fire, water, leaf, lightning, snow, shadow.
 //
 // Signal path:  voices -> sfx bus  \
 //               sirens -> siren bus -> sfx bus
@@ -427,6 +428,8 @@ const ENGINES = {
   diesel: { src: 'sawtooth', f: 58, up: 1.6, hp: 140, lp: 650, q: 1.6, chug: [12, 19], depth: 0.8, lfo: 'sawtooth', road: 0.12, vol: 0.22 },
   // the animal cars share one soft "putt-putt" toy engine
   toy: { src: 'toy', f: 136, up: 1.35, hp: 240, lp: 1300, q: 0.8, chug: [10, 14], depth: 0.92, lfo: 'sawtooth', road: 0.05, vol: 0.23 },
+  // the ninja karts: lighter and quicker than a car, and a little quieter
+  kart: { src: 'sawtooth', f: 104, up: 1.8, hp: 220, lp: 1000, q: 1.2, chug: [24, 38], depth: 0.4, lfo: 'sine', road: 0.1, vol: 0.19 },
 };
 
 // Horns: two notes a third apart through a low-pass, so they are never shrill.
@@ -434,6 +437,9 @@ const CAR_HORN = { src: 'square', f: 400, ratio: 1.25, lp: 2200, gain: 0.85 };
 const TOY_HORN = { src: 'toy', f: 520, ratio: 1.25, lp: 3000, gain: 1 };
 const NOPE_HORN = { src: 'square', f: 392, ratio: 1.19, lp: 2000, gain: 0.95 };
 const NOPE_TOY_HORN = { src: 'toy', f: 440, ratio: 1.19, lp: 2800, gain: 1 };
+// the karts: a soft open fifth
+const KART_HORN = { src: 'triangle', f: 587, ratio: 1.5, lp: 2600, gain: 1.4 };
+const NOPE_KART_HORN = { src: 'triangle', f: 392, ratio: 1.19, lp: 2400, gain: 1.4 };
 
 // City kinds, in type order.
 const KINDS = [
@@ -451,16 +457,18 @@ function who(opts, theme) {
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw !== '' ? Number(raw) : NaN;
   const type = Number.isInteger(n) && n >= 0 && n <= 5 ? n : null;
   const animals = theme === 'animals';
+  const ninja = theme === 'ninja';
   const big = !!opts && Number(opts.len) === 3;
-  const kind = !animals && type !== null ? KINDS[type] : null;
+  const kind = !animals && !ninja && type !== null ? KINDS[type] : null;
   return {
     type,
     animals,
+    ninja,
     big,
     k: big ? 0.84 : 1, // long vehicles sound a minor third deeper
-    engine: ENGINES[animals ? 'toy' : kind ? kind.engine : 'car'],
+    engine: ENGINES[animals ? 'toy' : ninja ? 'kart' : kind ? kind.engine : 'car'],
     truck: kind ? kind.truck : false,
-    horn: animals ? TOY_HORN : kind ? kind.horn : CAR_HORN,
+    horn: animals ? TOY_HORN : ninja ? KART_HORN : kind ? kind.horn : CAR_HORN,
   };
 }
 
@@ -565,6 +573,28 @@ const SIGNS = [
   },
 ];
 
+// Ninja clans, in type order (fire, water, leaf, lightning, snow, shadow). No horns and
+// no sirens: each clan answers with its own notes on a plucked string, a step higher
+// per clan, in the scale of the ninja tune (A B C E F).
+const KOTO = ['A4', 'B4', 'C5', 'E5', 'F5', 'A5', 'B5', 'C6', 'E6', 'F6'].map(note);
+
+// One plucked string: a pick click, then a round note that dies away.
+function pluck(g, t, f, vol, dur) {
+  patch(g, g.sfx, {
+    t, dur, src: 'triangle', f, mix: [[2, 0.3], [3, 0.1]],
+    env: [[0, 0], [0.004, 1], [0.06, 0.4], [dur, 0]], vol, fx: { f: 3400 },
+  });
+  patch(g, g.sfx, { t, dur: 0.012, src: 'noise', a: 0.001, vol: vol * 0.9, fx: { type: 'bandpass', f: 2600, q: 1.2 } });
+}
+
+// A ninja dashes off: a quick breath of air.
+function swish(g, t, dur, vol) {
+  patch(g, g.sfx, {
+    t, dur, src: 'noise', env: [[0, 0], [dur * 0.35, 1], [dur, 0]], vol,
+    fx: { type: 'bandpass', f: [[0, 900], [dur * 0.5, 3000], [dur, 1700]], q: 1.3 },
+  });
+}
+
 // Animal calls, in type order. One syllable each: pitch (f), loudness (env) and
 // formant contours with offsets as a fraction of the syllable length.
 const CALLS = [
@@ -668,8 +698,16 @@ const SFX = {
     const v = who(opts, theme);
     engine(g, t, v, v.big ? 0.56 : 0.5, false);
     if (v.type === null) return;
-    if (v.animals) sing(g, t + 0.12, CALLS[v.type], HELLO[v.type], 1);
-    else SIGNS[v.type](g, t, v);
+    if (v.animals) {
+      sing(g, t + 0.12, CALLS[v.type], HELLO[v.type], 1);
+    } else if (v.ninja) {
+      // two notes going up, and off it dashes
+      swish(g, t + 0.04, 0.3, 0.15);
+      pluck(g, t + 0.12, KOTO[v.type], 0.12, 0.26);
+      pluck(g, t + 0.22, KOTO[v.type + 2], 0.12, 0.34);
+    } else {
+      SIGNS[v.type](g, t, v);
+    }
   },
 
   // Vehicle is blocked: rubbery bumper bonk, a tiny brake squeak, a short "hey" honk.
@@ -681,8 +719,15 @@ const SFX = {
       env: [[0, 0], [0.004, 1], [0.06, 0.45], [0.15, 0]], vol: 0.17,
     });
     patch(g, g.sfx, { t: t + 0.015, dur: 0.07, f: [[0, 1450], [0.06, 1900]], hold: true, a: 0.01, r: 0.03, vol: 0.03 });
-    if (v.animals && v.type !== null) sing(g, t + 0.13, CALLS[v.type], OOPS, 0.7);
-    else honk(g, t + 0.13, v.horn, v.k, [[0, 0.075]], 0.085);
+    if (v.animals && v.type !== null) {
+      sing(g, t + 0.13, CALLS[v.type], OOPS, 0.7);
+    } else if (v.ninja && v.type !== null) {
+      // the same two notes, coming down again
+      pluck(g, t + 0.13, KOTO[v.type + 2], 0.09, 0.12);
+      pluck(g, t + 0.21, KOTO[v.type], 0.09, 0.18);
+    } else {
+      honk(g, t + 0.13, v.horn, v.k, [[0, 0.075]], 0.085);
+    }
   },
 
   // Vehicle arrives in a bay: brakes (squeak for cars, air-brake "psh" for trucks and
@@ -733,6 +778,14 @@ const SFX = {
     const v = who(opts, theme);
     if (v.animals && v.type !== null) {
       sing(g, t, CALLS[v.type], BYE[v.type], 1);
+    } else if (v.ninja && v.type !== null) {
+      // three notes running up the string, then the dash
+      pluck(g, t, KOTO[v.type], 0.11, 0.2);
+      pluck(g, t + 0.09, KOTO[v.type + 2], 0.11, 0.2);
+      pluck(g, t + 0.18, KOTO[v.type + 4], 0.12, 0.42);
+      swish(g, t + 0.14, 0.4, 0.13);
+    } else if (v.ninja) {
+      honk(g, t, v.horn, v.k, [[0, 0.09], [0.14, 0.17]], 0.085);
     } else if (!v.animals && v.type === 0) {
       // police: "whoop-whoop"
       patch(g, g.sfx, {
@@ -753,7 +806,8 @@ const SFX = {
 
   // No bay free: "meep-meep" in a small-car voice, a minor third, lower in mood.
   full(g, t, opts, theme) {
-    honk(g, t, theme === 'animals' ? NOPE_TOY_HORN : NOPE_HORN, 1, [[0, 0.09], [0.15, 0.11]], 0.085);
+    const horn = theme === 'animals' ? NOPE_TOY_HORN : theme === 'ninja' ? NOPE_KART_HORN : NOPE_HORN;
+    honk(g, t, horn, 1, [[0, 0.09], [0.15, 0.11]], 0.085);
   },
 
   // Level is stuck: three gentle notes going down.
@@ -826,8 +880,20 @@ const SFX = {
 
   // Lift booster. City: a helicopter, rotor chopping, swelling and fading with a slight
   // rise. Animals: balloons, two stretchy rubber squeaks and an airy float upwards.
+  // Ninjas: a kite, the wind taking it and the paper fluttering as it climbs.
   lift(g, t, opts, theme) {
     const v = who(opts, theme);
+    if (v.ninja) {
+      patch(g, g.sfx, {
+        t, dur: 1.0, src: 'noise', env: [[0, 0], [0.35, 1], [1.0, 0]], vol: 0.4,
+        fx: { type: 'bandpass', f: [[0, 450], [1.0, 2000]], q: 1 }, am: { rate: [[0, 9], [1.0, 16]], depth: 0.55 },
+      });
+      patch(g, g.sfx, {
+        t: t + 0.12, dur: 0.85, src: 'triangle', f: [[0, 330], [0.85, 660]], k: v.k,
+        env: [[0, 0], [0.3, 1], [0.85, 0]], vol: 0.11,
+      });
+      return;
+    }
     if (v.animals) {
       patch(g, g.sfx, {
         t, dur: 0.3, f: [[0, 950], [0.11, 1500], [0.17, 1100], [0.3, 1750]],
@@ -998,10 +1064,10 @@ function stopAllSirens(g, hard) {
 
 // ---------------------------------------------------------------- music
 
-// Two tunes in the manner of old tracker chiptunes: a pulse lead with vibrato, slides
+// Three tunes in the manner of old tracker chiptunes: a pulse lead with vibrato, slides
 // and an echo, chords played as one fast arpeggio, a bouncing bass, and drums made of
 // a sine thump and noise. A tune is a set of four-bar patterns plus the order to play
-// them in, like a tracker module. Both melodies are written for this game.
+// them in, like a tracker module. All melodies are written for this game.
 //
 // Pattern notation, sixteen steps to the bar:
 //   ch     the chord of every half bar (eight names)
@@ -1199,6 +1265,101 @@ const ANIMALS = {
   order: ['intro', 'A', 'A2', 'B', 'B2', 'calm', 'lift', 'A', 'A2', 'B', 'A2'],
 };
 
+// The ninja tune: A minor, the melody keeping to the five notes A B C E F of a
+// Japanese scale. A bamboo flute for a lead, a plucked broken chord, taiko and wood block.
+const NINJA = {
+  bpm: 132,
+  key: 'A minor',
+  sound: {
+    level: 1,
+    leadWaves: ['triangle'], // round like a flute, with slides and a slow wobble
+    leadLp: 3000, leadVol: 0.05, vibCents: 22, vibRate: 5.2, porta: 0.05,
+    // one note to the sixteenth: root, fifth, octave, fifth, and never the third
+    arpWave: 'pulse25', arpLp: 2200, arpVol: 0.03, arpPerStep: 1, arpShape: [0, 2, 3, 2], arpSus: 0.3,
+    bassWave: 'pulse25', bassLp: 800, bassVol: 0.038,
+    // a deep slow drum, and a wood block where the snare would be
+    kickVol: 0.125, kickF: 330, kickLow: 48,
+    snareF: 2300, snareVol: 0.17, snareLen: 0.05, hatF: 6800, hatVol: 0.036,
+    echo: 0.36, echoFb: 0.4,
+  },
+  patterns: {
+    // The drum alone, then the strings, and the flute steps out of the dark.
+    intro: {
+      ch: 'Am Am Am Am F F Em Em',
+      lead: '-:16 | -:16 | -:8 E5 F5 A5:4 | B5:6 A5 F5:4 - E5:1 F5:1',
+      arp: bars(REST, 'x___....x___....', 'x___....x___....', 'x___x___x___x___'),
+      bass: bars(REST, REST, '1...1...1...1...', '1.1.1.1.1.1.1.1.'),
+      kick: bars('k.......k.......', 'k.......k.....k.', 'k...k...k...k...', 'k...k...k.k.k.k.'),
+      snare: bars(REST, REST, REST, '........s.s.ssss'),
+      hat: '..h...h...h...h.',
+    },
+    // Main theme: up the scale on tiptoe, a leap to the top, and back down.
+    A: {
+      ch: 'Am Am F F Am Am Em Em',
+      lead: `A5:3 B5:1 C6 E6:4 C6 B5 A5 | F5:3 A5:1 C6 A5:4 F5 A5 C6 |
+             E6:3 C6:1 B5 A5:4 E5 A5 B5 | B5:4 E5 B5 E6:4 - E5:1 F5:1`,
+      arp: 'x___..x_x___..x_',
+      bass: '1.1.8.1.1.1.8.5.',
+      kick: 'k.....k.k.......',
+      snare: '....s.......s...',
+      hat: 'h.h.h.h.h.h.h.h.',
+    },
+    // The theme again, and this time it comes home.
+    A2: {
+      ch: 'Am Am F F Dm Em Am Am',
+      lead: `A5:3 B5:1 C6 E6:4 C6 B5 A5 | F5:3 A5:1 C6 F6:4 E6 C6 A5 |
+             D6 A5 F5 A5 B5 E5 G5 B5 | C6:3 B5:1 A5 E5 A5:6 -`,
+      arp: 'x___..x_x___..x_',
+      bass: '1.1.8.1.1.1.8.5.',
+      kick: 'k.....k.k.......',
+      snare: bars('....s.......s...', '....s.......s...', '....s.......s...', '....s.......s.ss'),
+      hat: 'h.h.h.h.h.h.h.h.',
+    },
+    // Second theme: a long note at the top of every bar, over a 3+3+2 run.
+    B: {
+      ch: 'F F C C Dm Dm Em Em',
+      lead: `C6:4 A5 F5 A5:3 C6:3 A5 | E6:4 C6 G5 C6:3 E6:3 C6 |
+             D6:4 A5 F5 A5 D6 F6 D6 | E6:6 B5 G5 B5 E6 B5`,
+      arp: 'x__x__x_x__x__x_',
+      bass: '1__1__8_1__1__5_',
+      kick: 'k..k..k.k..k..k.',
+      snare: '....s.......s...',
+      hat: 'hhHhhhHhhhHhhhHh',
+    },
+    B2: {
+      ch: 'F F C C Dm Em Am Am',
+      lead: `C6:4 A5 F5 A5:3 C6:3 A5 | E6:4 C6 G5 C6 E6 G5 C6 |
+             D6:3 F6:3 D6 B5 G5 B5 E6 | C6:3 B5:3 A5 E5:1 A5:1 C6:1 E6:1 A5 -`,
+      arp: 'x__x__x_x__x__x_',
+      bass: '1__1__8_1__1__5_',
+      kick: 'k..k..k.k..k..k.',
+      snare: bars('....s.......s...', '....s.......s...', '....s.......s...', '....s...s.s.ssss'),
+      hat: 'hhHhhhHhhhHhhhHh',
+    },
+    // Breakdown: the flute alone in the garden, one drum beat to the bar.
+    calm: {
+      ch: 'Am Am F F Dm Dm Em Em',
+      lead: 'E5:6 A5 C6:8 | A5:6 C6 F5:8 | D5:4 F5:4 A5:8 | B5:8 E5:4 B5 -',
+      arp: 'x_______x_______',
+      bass: '1_______1_______',
+      kick: 'k...............',
+      hat: bars(REST, REST, '..h...h...h...h.', '..h...h...h...h.'),
+    },
+    // The way back in: running eighths and a drum roll that doubles up.
+    lift: {
+      ch: 'F F F F Em Em Em Em',
+      lead: `F5 A5 C6 A5 F5 A5 C6 A5 | A5 C6 A5 C6 A5 C6 F6 C6 | E5 G5 B5 G5 E5 G5 B5 G5 |
+             E5:1 G5:1 B5:1 E6:1 E5:1 G5:1 B5:1 E6:1 G5:1 B5:1 E6:1 B5:1 E6:4`,
+      arp: bars('x_x_x_x_x_x_x_x_', 'x_x_x_x_x_x_x_x_', 'x___x___x___x___', 'x___x___x___x___'),
+      bass: '1_1_1_1_1_1_1_1_',
+      kick: bars('k...k...k...k...', 'k...k...k...k...', 'k...k...k...k...', 'k.k.k.k.k.k.k.k.'),
+      snare: bars(REST, REST, 's...s...s...s...', 's.s.s.s.ssssssss'),
+      hat: 'h.h.h.h.h.h.h.h.',
+    },
+  },
+  order: ['intro', 'A', 'A2', 'B', 'B2', 'A', 'calm', 'lift', 'A', 'A2', 'B', 'B2'],
+};
+
 const DEGREE = { 1: 0, 3: 'third', 5: 7, 8: 12 };
 // Thin pulses are quieter than a square at the same peak: even them out.
 const WAVE_GAIN = { square: 1, pulse33: 1.25, pulse25: 1.5, triangle: 1.6, sawtooth: 1.6, toy: 1.3, sine: 1.4 };
@@ -1337,7 +1498,7 @@ function compile(def) {
   };
 }
 
-const TUNES = { city: compile(CITY), animals: compile(ANIMALS) };
+const TUNES = { city: compile(CITY), animals: compile(ANIMALS), ninja: compile(NINJA) };
 const hasTune = (id) => Object.prototype.hasOwnProperty.call(TUNES, id);
 
 // The band of one running tune: a filter per instrument and the echo behind the lead.
@@ -1652,6 +1813,8 @@ let player = null;
 let timer = null;
 let queuedAsleep = 0; // effects accepted while the context was not running yet
 let sfxTheme = 'city'; // which voices the effects use; independent of the music
+const VOICES = ['city', 'animals', 'ninja'];
+const voicesOf = (id) => (VOICES.indexOf(id) >= 0 ? id : 'city');
 let firstPattern = 0; // dev only: where in its order list a tune starts
 const lastSfx = {}; // name:type:step -> context time of the last trigger
 
@@ -1759,7 +1922,7 @@ function render(seconds, events) {
   for (const ev of events) {
     const t = (ev.t || 0) + 0.01;
     if (ev.sfx && Object.prototype.hasOwnProperty.call(SFX, ev.sfx)) {
-      SFX[ev.sfx](g, t, ev.opts || {}, ev.theme ? (ev.theme === 'animals' ? 'animals' : 'city') : sfxTheme);
+      SFX[ev.sfx](g, t, ev.opts || {}, ev.theme ? voicesOf(ev.theme) : sfxTheme);
     }
     if (ev.siren !== undefined && SIRENS[ev.siren]) {
       const run = { type: ev.siren, v: null };
@@ -1816,7 +1979,7 @@ export const audio = {
 
   // Voices for the effects only; the tune is chosen with music().
   setTheme(themeId) {
-    const next = themeId === 'animals' ? 'animals' : 'city';
+    const next = voicesOf(themeId);
     if (next !== sfxTheme) audio.sirensOff();
     sfxTheme = next;
   },

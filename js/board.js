@@ -210,7 +210,7 @@ export class BoardView {
     s += R(ox - pad, oy - pad, L.cols * c + 2 * pad, L.rows * c + 2 * pad, 'rx="18" fill="var(--lot)" stroke="var(--lotLine)" stroke-width="4"');
     for (let x = 1; x < L.cols; x++) s += Ln(ox + x * c, oy + 6, ox + x * c, oy + L.rows * c - 6, 'stroke="var(--lotLine)" stroke-width="2" opacity=".55"');
     for (let y = 1; y < L.rows; y++) s += Ln(ox + 6, oy + y * c, ox + L.cols * c - 6, oy + y * c, 'stroke="var(--lotLine)" stroke-width="2" opacity=".55"');
-    const things = FLOOR[theme().id] || FLOOR.city;
+    const things = theme().floor || FLOOR[theme().id] || FLOOR.city; // a theme may bring its own
     for (let y = 0; y < L.rows; y++) {
       for (let x = 0; x < L.cols; x++) {
         if (!rng.chance(0.2)) continue;

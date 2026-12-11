@@ -1,0 +1,25 @@
+{
+  "url": "index.html?debug",
+  "size": [800, 1280],
+  "steps": [
+    { "eval": "IN.applyTheme('ninja'); IN.show('home')" },
+    { "wait": 500, "shot": "ninja-home.png" },
+    { "clickSel": "[data-open=themes]" },
+    { "wait": 400, "shot": "ninja-themes.png" },
+    { "clickSel": ".panel .x" },
+    { "eval": "IN.save.seen = { tut1: 1, tut2: 1, tut3: 1, mystery: 1 }; IN.startLevel('normal', 12)" },
+    { "wait": 600, "shot": "ninja-normal12.png" },
+    { "eval": "(async () => { const g = IN.game; for (let i = 0; i < 6; i++) { const r = IN.solve(g.s); if (!r.path.length) break; while (!g.s.dock.includes(null)) await new Promise(r => setTimeout(r, 100)); g.tap(r.path[0]); await new Promise(r => setTimeout(r, 250)); } })()" },
+    { "wait": 300, "shot": "ninja-normal12-mid.png" },
+    { "eval": "IN.game.autoplay(250).then(() => 1)" },
+    { "until": "IN.game.over && document.querySelector('.panel-win')", "timeout": 90000 },
+    { "wait": 1500, "shot": "ninja-win.png" },
+    { "eval": "IN.startLevel('hard', 40)" },
+    { "wait": 700, "shot": "ninja-hard40.png" },
+    { "clickSel": ".boost[data-k=lift]" },
+    { "wait": 400 },
+    { "eval": "(async () => { const M = await import('./js/core/model.js'); const g = IN.game; const free = new Set(M.exitable(g.s)); const v = g.level.vehicles.findIndex((_, i) => !free.has(i)); document.querySelector('.veh[data-id=\"' + v + '\"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return v; })()", "log": "lifted" },
+    { "wait": 450, "shot": "ninja-lift.png" },
+    { "eval": "[document.querySelector('meta[name=theme-color]').content, IN.save.theme, getComputedStyle(document.documentElement).getPropertyValue('--lot')]", "log": "state" }
+  ]
+}

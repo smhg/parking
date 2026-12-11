@@ -10,8 +10,9 @@ import { makeLevel, DIFFS, LADDER } from './core/generator.js';
 import { solve } from './core/solver.js';
 import city from './themes/city.js';
 import animals from './themes/animals.js';
+import ninja from './themes/ninja.js';
 
-const THEMES = { city, animals };
+const THEMES = { city, animals, ninja };
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

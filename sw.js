@@ -1,6 +1,6 @@
 // Offline support. All game files are stored on first visit and served from that store afterwards.
 // IMPORTANT: change VERSION whenever any file below changes, otherwise installed tablets keep the old game.
-const VERSION = 'instappen-v2';
+const VERSION = 'instappen-v3';
 const FILES = [
   './',
   'index.html',
@@ -24,6 +24,7 @@ const FILES = [
   'js/core/generator.js',
   'js/themes/city.js',
   'js/themes/animals.js',
+  'js/themes/ninja.js',
 ];
 
 self.addEventListener('install', (e) => {

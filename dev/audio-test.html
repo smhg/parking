@@ -27,6 +27,7 @@
 <div>
   <label><input type="radio" name="theme" value="city" checked> city</label>
   <label><input type="radio" name="theme" value="animals"> animals</label>
+  <label><input type="radio" name="theme" value="ninja"> ninja</label>
   &nbsp;|&nbsp;
   <label><input type="radio" name="len" value="2" checked> short vehicle (len 2)</label>
   <label><input type="radio" name="len" value="3"> long vehicle (len 3)</label>
@@ -60,10 +61,11 @@ const dbg = audio._debug;
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const THEMES = ['city', 'animals'];
+const THEMES = ['city', 'animals', 'ninja'];
 const KINDS = {
   city: ['police', 'fire', 'ambulance', 'roadwork', 'bin lorry', 'tow truck'],
   animals: ['cat', 'bunny', 'chick', 'frog', 'fox', 'penguin'],
+  ninja: ['fire', 'water', 'leaf', 'lightning', 'snow', 'shadow'],
 };
 // The effects that take a kind of vehicle.
 const VOICED = ['go', 'park', 'depart', 'bump', 'lift'];
@@ -624,7 +626,7 @@ async function auto(live) {
       for (let i = 0; i < 6; i++) { audio.sfx('board', { step: i }); await sleep(90); }
       await sleep(900);
 
-      // every reworked effect, for every kind, in both themes
+      // every reworked effect, for every kind, in every theme
       poll(); phase = 'voices';
       for (const th of THEMES) {
         audio.setTheme(th);
@@ -676,6 +678,8 @@ async function auto(live) {
       }
       audio.setTheme('animals');
       for (let type = 0; type < 6; type++) { audio.siren(type)(); if (dbg.sirens !== 0) problems.push('the animals have no sirens'); }
+      audio.setTheme('ninja');
+      for (let type = 0; type < 6; type++) { audio.siren(type)(); if (dbg.sirens !== 0) problems.push('the ninjas have no sirens'); }
       audio.setTheme('city');
       for (let i = 0; i < 8; i++) audio.siren(i % 3);
       const many = dbg.sirens;

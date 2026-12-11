@@ -11,6 +11,10 @@ progress in `localStorage`. Game text in Dutch and Hungarian.
 ## Decisions made with Sam (2026-12-11)
 
 - Second theme: cute animals (for the 10-year-old). First theme: city services.
+- Third theme, asked for later the same day: ninjas. Sam only asked for "a ninja theme"; the rest is
+  Claude's choice and not yet reviewed: six clans by colour (fire, water, leaf, lightning, snow,
+  shadow), and friendly ninjas without weapons (headbands, scrolls, a kite as the lift), as the art
+  guide asks.
 - Languages: Dutch + Hungarian, switch in the settings, first start follows the tablet language.
 - Three difficulty tracks (easy / normal / hard), each with its own level series and progress.
 - Name: "Instappen!" (Hungarian title "Beszállás!").
@@ -103,7 +107,7 @@ the tests.
 | `js/core/model.js` | the rules, pure data in and out |
 | `js/core/generator.js`, `solver.js`, `rng.js` | levels, hints, seeded random numbers |
 | `js/art.js` | turns a theme into SVG `<symbol>`s and CSS colour variables |
-| `js/themes/city.js`, `animals.js` | the themes: 6 types each (short + long vehicle, figure), lift, icon, hero, palette |
+| `js/themes/city.js`, `animals.js`, `ninja.js` | the themes: 6 types each (short + long vehicle, figure), lift, icon, hero, palette |
 | `js/audio.js` | all sounds and both tunes, synthesized with Web Audio |
 | `js/i18n.js`, `js/icons.js`, `js/store.js` | texts (nl/hu), interface icons, saved data |
 | `sw.js`, `manifest.webmanifest`, `icons/` | offline support and installation |
@@ -133,7 +137,15 @@ freed when its full vehicle starts to leave. `Game.gen` is bumped on undo/restar
 animations still in flight are ignored.
 
 Themes are data only. Adding one: copy the shape described in `dev/ART-GUIDE.md` into
-`js/themes/<id>.js`, import it in `js/main.js` (`THEMES`) and list the file in `sw.js`.
+`js/themes/<id>.js`, import it in `js/main.js` (`THEMES`) and list the file in `sw.js`. A theme may
+bring its own things for the floor of the lot (`floor`, as the ninjas do); without it `FLOOR` in
+`board.js` is used.
+
+Sound goes by theme id in `js/audio.js`: `VOICES` (who makes the effects: `who()`, and the branches
+in `go`, `bump`, `depart`, `full`, `lift`) and `TUNES` (the music). **A theme id that audio.js does not
+know gets the city voices, police siren included, and the city tune**, so a new theme needs both.
+The ninjas have a lighter engine, no horns or sirens (each clan plucks its own notes on a string, in
+the scale of the ninja tune) and a kite in the wind for the lift.
 
 ## Working on it
 
@@ -152,7 +164,8 @@ node dev/cdp.mjs dev/tests/smoke.json   # headless Chrome run; screenshots land 
   win), `traffic` (four levels tapped as fast as possible: closest approach of two moving vehicles,
   longest wait, vehicles that had to squeeze through), `jam` (stops at the first stuck vehicles and
   prints who waits for whom), `look` (screenshots of road, bays and lot floor, largest lot), `sizes`
-  (phone and iPad screenshots), `pwa` (needs `python3 -m http.server 8377`: caching,
+  (phone and iPad screenshots), `ninja` (the ninja theme: home, theme picker, a level played to
+  the end, the largest lot, the lift), `pwa` (needs `python3 -m http.server 8377`: caching,
   installability, offline reload).
 - `dev/preview.html?theme=<id>` shows all art of a theme; `dev/audio-test.html` has a button per
   sound; `dev/icon.html` renders the app icons (see the comment in the file).
@@ -174,6 +187,10 @@ this game's offline files until its next online start; they need the same one-li
 2026-12-11: first version. Verified in headless Chrome (portrait and landscape, both themes, both
 languages, offline). Not yet tried by the children or on the real tablets: nobody has listened to
 the sounds and music yet, and touch feel and speed on the slower tablet are unknown.
+
+2026-12-11, later: ninja theme added. Verified in headless Chrome (art preview, a level played to the
+end, largest lot, lift) and with the offline measurements of `dev/audio-test.html?offline` (levels and lengths of every ninja
+effect and of the tune). Nobody has listened to the ninja sounds or the tune yet.
 
 Ideas not built: sticker album of the vehicles as a reward, more themes (fairy tale, sweet shops,
 holiday), a volume slider, two-seat vehicles for very short levels.

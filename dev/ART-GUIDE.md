@@ -44,6 +44,7 @@ export default {
   lift: `...`,                   // SVG markup for viewBox 0 0 120 120, see Lift
   icon: `...`,                   // SVG markup for viewBox 0 0 100 100, emblem for the theme picker
   hero: `...`,                   // SVG markup for viewBox 0 0 400 240, home screen illustration
+  floor: [`...`, ...],           // optional, see Floor
 };
 ```
 
@@ -92,6 +93,15 @@ helicopter seen from above, or a bunch of balloons. Centre it on (60, 60).
   background (the page behind it has the `bg` colour). It may show the vehicles from the side or
   three-quarter view and a few figures. This is the one place for a little more detail (up to about
   120 elements).
+
+## Floor (optional)
+
+`floor` is a list of small things that lie on the floor of the lot and show up as it empties
+(petals, a puddle, a stepping stone). Each is SVG markup for one parking cell: a box of 100×100
+with **0,0 in the middle**. The game puts one in about a fifth of the cells, turned by a multiple
+of 90° and scaled a little. Keep them flat, pale and half transparent, without outline: they must
+never look like something to tap. Without `floor` the theme gets the city's oil stains and manhole
+covers.
 
 ## Palette
 
