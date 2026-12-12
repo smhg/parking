@@ -17,3 +17,18 @@ python3 -m http.server 8000
 ```
 
 No build step and no dependencies. See [DESIGN.md](DESIGN.md) for how it works.
+
+## Listening to the music
+
+All sound is synthesized in `js/audio.js`. To hear just the tunes, without the game:
+
+```sh
+node dev/play.mjs                        # lists the tunes: city, animals, ninja, demo
+node dev/play.mjs demo                   # plays one tune once through
+node dev/play.mjs city demo              # one after the other, handing over as in the game
+node dev/play.mjs demo --save demo.wav   # writes a WAV file instead of playing it
+```
+
+It needs `google-chrome` (it renders the sound headless, which takes about half a minute) and one of
+`pw-play`, `paplay`, `aplay`, `ffplay` or `afplay` to play it. In the game every theme's own tune
+takes turns with the `demo` tune.

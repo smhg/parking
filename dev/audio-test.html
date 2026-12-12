@@ -50,7 +50,7 @@
   <label><input type="checkbox" id="music-on" checked> music on</label>
   <button id="run-auto">run auto test</button>
   <button id="run-offline">measure only (offline)</button>
-  <button id="run-tunes">play both tunes through and count sources (3 min)</button>
+  <button id="run-tunes">play every tune through and count sources (6 min)</button>
 </div>
 <pre id="out"></pre>
 
@@ -307,7 +307,7 @@ function maxStep(d, from, to) {
   return m;
 }
 
-// Both tunes offline: the whole loop, every pattern of it, and stopping it.
+// Every tune offline: the whole loop, every pattern of it, and stopping it.
 async function tuneTable(lines) {
   const problems = [];
   const loudest = {};
@@ -504,7 +504,8 @@ async function offline(lines, tunes) {
   return { worst, problems };
 }
 
-// Plays both tunes through once in real time and counts what the scheduler keeps alive.
+// Plays every tune through once in real time and counts what the scheduler keeps alive.
+// At its end a theme's tune hands over to the demo tune; the demo tune by itself loops.
 async function tunesLive() {
   const out = $('out');
   const res = $('result');
@@ -543,6 +544,7 @@ async function tunesLive() {
       const ran = ctx.currentTime - t0;
       const most = dbg.liveMax;
       const now = dbg.live;
+      const next = dbg.playing;
       // switch away without a pause, as the game does when the theme changes
       const other = dbg.tuneNames.find((x) => x !== id);
       audio.music(other);
@@ -552,11 +554,12 @@ async function tunesLive() {
       audio.music(null);
       await sleep(700);
       const left = dbg.live;
-      lines.push(`${id.padEnd(8)} ran ${ran.toFixed(1)} s  peak ${peak.toFixed(3)}  live sources: most ${most}, now ${now}, right after switching to ${other} ${overlap}, 0.7 s later ${settled}, after stopping ${left}`);
+      lines.push(`${id.padEnd(8)} ran ${ran.toFixed(1)} s  then playing ${next}  peak ${peak.toFixed(3)}  live sources: most ${most}, now ${now}, right after switching to ${other} ${overlap}, 0.7 s later ${settled}, after stopping ${left}`);
       all = Math.max(all, peak);
       if (!(peak > 0.02)) problems.push(`${id} is silent`);
       if (peak >= 1) problems.push(`${id} clips`);
       if (ran < len) problems.push(`${id}: the context ran only ${ran.toFixed(1)} s`);
+      if (next !== 'demo') problems.push(`${id}: ${next} is playing after its end, not the demo tune`);
       if (most > 16) problems.push(`${id} keeps ${most} sources alive`);
       if (left !== 0) problems.push(`${id}: ${left} sources still alive after stopping`);
     }

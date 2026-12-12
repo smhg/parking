@@ -13,8 +13,9 @@
 //                           police, fire, ambulance; nothing for the other kinds, the animals
 //                           or the ninjas). Returns a function that stops it; always callable.
 //   audio.sirensOff()       stops every running siren
-//   audio.music(themeId)    'city' | 'animals' | 'ninja' | null: the background tune, a chiptune in
-//                           the manner of old tracker music, about 85 seconds per loop
+//   audio.music(themeId)    'city' | 'animals' | 'ninja' | null: the background music, chiptunes in
+//                           the manner of old tracker music, about 85 seconds each. The theme's
+//                           own tune and a second one that all themes share take turns.
 //
 // Every method is safe before unlock() and when Web Audio is missing (it does nothing).
 //
@@ -42,6 +43,7 @@ const FADE_IN = 1.0; // seconds
 const FADE_OUT = 0.25;
 const TICK_MS = 100; // music scheduler interval
 const AHEAD = 0.5; // seconds of music scheduled ahead of currentTime
+const TAIL = 4; // seconds the echo of a tune gets to die away after its last note
 const MAX_LIVE = 56; // live sound sources before new effects are dropped
 const FLOOR = 0.0008; // "silence" for exponential decays
 
@@ -1084,7 +1086,7 @@ function stopAllSirens(g, hard) {
 
 // ---------------------------------------------------------------- music
 
-// Three tunes in the manner of old tracker chiptunes: a pulse lead with vibrato, slides
+// Four tunes in the manner of old tracker chiptunes: a pulse lead with vibrato, slides
 // and an echo, chords played as one fast arpeggio, a bouncing bass, and drums made of
 // a sine thump and noise. A tune is a set of four-bar patterns plus the order to play
 // them in, like a tracker module. All melodies are written for this game.
@@ -1380,6 +1382,119 @@ const NINJA = {
   order: ['intro', 'A', 'A2', 'B', 'B2', 'A', 'calm', 'lift', 'A', 'A2', 'B', 'B2'],
 };
 
+// The second tune of every theme, in the manner of the music of 90s demos, cracktros
+// and key generators: E minor and fast, a saw lead that runs up and down broken chords,
+// a galloping octave bass, a kick on every beat and the chords as one buzzing arpeggio.
+const DEMO = {
+  bpm: 150,
+  key: 'E minor',
+  sound: {
+    level: 1,
+    leadWaves: ['sawtooth'],
+    leadLp: 2600, leadVol: 0.05, vibCents: 20, vibRate: 6.5, porta: 0.028,
+    // root, third, fifth, octave, fifty notes a second
+    arpWave: 'square', arpLp: 2000, arpVol: 0.03, arpHz: 50, arpShape: [0, 1, 2, 3], arpSus: 0.5,
+    bassWave: 'square', bassLp: 850, bassVol: 0.038,
+    kickVol: 0.115, kickF: 440, kickLow: 52,
+    snareF: 2100, snareVol: 0.2, snareLen: 0.1, hatF: 7000, hatVol: 0.045,
+    echo: 0.32, echoFb: 0.4,
+  },
+  patterns: {
+    // The buzzing chord and a kick, the bass gallops in, a run up the dominant.
+    intro: {
+      ch: 'Em Em Em Em C C D B',
+      lead: `-:16 | -:16 | -:16 |
+             D5:1 F#5:1 A5:1 D6:1 F#5:1 A5:1 D6:1 F#6:1 B5:1 D#6:1 F#6:1 D#6:1 B5 D#6`,
+      arp: bars('x_______x_______', 'x_______x_______', 'x___x___x___x___', 'x___x___x_x_x_x_'),
+      bass: bars(REST, REST, '1181118111811181', '1181118111811181'),
+      kick: bars('k.......k.......', 'k...k...k...k...', 'k...k...k...k...', 'k...k...k...k...'),
+      snare: bars(REST, REST, REST, '....s.......ssss'),
+      hat: bars(REST, '..h...h...h...h.', '..h...h...h...h.', '..h...h...h...h.'),
+    },
+    // Main theme: one long note and two quick ones, stepping down the chord.
+    A: {
+      ch: 'Em Em C C G G D D',
+      lead: `E6 B5:1 E6:1 D6 B5:1 D6:1 B5 G5:1 B5:1 A5 G5 |
+             E6 C6:1 E6:1 D6 C6:1 D6:1 C6 G5:1 C6:1 E6:4 |
+             D6 B5:1 D6:1 B5 G5:1 B5:1 G5 D5:1 G5:1 B5 D6 |
+             F#5:3 A5:3 D6 F#6:4 - B5:1 D6:1`,
+      arp: '..x_..x_..x_..x_',
+      bass: '1181118111811181',
+      kick: 'k...k...k...k...',
+      snare: '....s.......s...',
+      hat: '..H...H...H...H.',
+    },
+    // The theme again, up to its top note and home.
+    A2: {
+      ch: 'Em Em C C D D Em Em',
+      lead: `E6 B5:1 E6:1 D6 B5:1 D6:1 B5 G5:1 B5:1 A5 G5 |
+             E6 C6:1 E6:1 D6 C6:1 D6:1 C6 E6 G6:4 |
+             F#6 D6:1 F#6:1 E6 D6:1 E6:1 D6 A5:1 D6:1 F#5 A5 |
+             G5 B5 E6:3 B5:3 E6:4 -`,
+      arp: '..x_..x_..x_..x_',
+      bass: '1181118111811181',
+      kick: 'k...k...k...k...',
+      snare: bars('....s.......s...', '....s.......s...', '....s.......s...', '....s.......s.ss'),
+      hat: '..H...H...H...H.',
+    },
+    // Second theme: long notes that sing over a held chord and a broken beat.
+    B: {
+      ch: 'C C D D Bm Bm Em Em',
+      lead: `G5:6 E5 G5 C6 E6:4 | F#6:6 D6 A5 D6 F#6 E6 |
+             D6:6 B5 F#5 B5 D6 F#6 | E6:8 B5 G5 B5 E6`,
+      arp: 'x_______x_______',
+      bass: '1__1__1_1__1__8_',
+      kick: 'k.....k...k.....',
+      snare: '....s.......s...',
+      hat: 'h.h.h.h.h.h.h.h.',
+    },
+    B2: {
+      ch: 'C C D D Em Em B B',
+      lead: `G5:6 E5 G5 C6 E6:4 | F#6:4 E6 D6 A5 D6 E6 F#6 |
+             G6:3 F#6:3 E6 B5 E6 G5 B5 |
+             F#5:1 B5:1 D#6:1 F#6:1 F#5:1 B5:1 D#6:1 F#6:1 B5:1 D#6:1 F#6:1 D#6:1 F#6:4`,
+      arp: 'x_______x_______',
+      bass: '1__1__1_1__1__8_',
+      kick: 'k.....k...k.....',
+      snare: bars('....s.......s...', '....s.......s...', '....s.......s...', '....s...s.s.ssss'),
+      hat: 'h.h.h.h.h.h.h.h.',
+    },
+    // The solo: sixteenths up and down each chord, the chords stepping down to the dominant.
+    C: {
+      ch: 'Em Em D D C C B B',
+      lead: `E5:1 G5:1 B5:1 E6:1 B5:1 G5:1 B5:1 E6:1 G6:1 E6:1 B5:1 E6:1 B5:1 G5:1 B5:1 G5:1 |
+             D5:1 F#5:1 A5:1 D6:1 A5:1 F#5:1 A5:1 D6:1 F#6:1 D6:1 A5:1 D6:1 A5:1 F#5:1 A5:1 F#5:1 |
+             C5:1 E5:1 G5:1 C6:1 G5:1 E5:1 G5:1 C6:1 E6:1 C6:1 G5:1 C6:1 G5:1 E5:1 G5:1 E5:1 |
+             B4:1 D#5:1 F#5:1 B5:1 F#5:1 D#5:1 F#5:1 B5:1 D#6:1 B5:1 F#5:1 B5:1 D#6 F#6`,
+      arp: 'x___x___x___x___',
+      bass: '1181118111811181',
+      kick: 'k...k...k...k...',
+      snare: bars('....s.......s...', '....s.......s...', '....s.......s...', '....s...s.s.ssss'),
+      hat: 'hhHhhhHhhhHhhhHh',
+    },
+    // Breakdown: the drums drop out, long notes ring in the echo.
+    calm: {
+      ch: 'C C D D Em Em Em Em',
+      lead: 'E6:6 C6 G5:8 | F#5:6 A5 D6:8 | E6:4 B5:4 G5:8 | E5:4 G5:4 B5:6 -',
+      arp: 'x_______x_______',
+      bass: '1_______1_______',
+      hat: bars(REST, REST, '..h...h...h...h.', '..h...h...h...h.'),
+    },
+    // The way back in: climbing eighths, a snare roll that doubles up.
+    lift: {
+      ch: 'C C C C D D B B',
+      lead: `E5 G5 C6 G5 E5 G5 C6 G5 | G5 C6 E6 C6 G5 C6 E6 C6 | F#5 A5 D6 A5 F#5 A5 D6 F#6 |
+             B5:1 D#6:1 F#6:1 D#6:1 B5:1 D#6:1 F#6:1 D#6:1 F#6:1 D#6:1 B5:1 D#6:1 F#6:4`,
+      arp: bars('x_x_x_x_x_x_x_x_', 'x_x_x_x_x_x_x_x_', 'xxxxxxxxxxxxxxxx', 'xxxxxxxxxxxxxxxx'),
+      bass: '1_1_1_1_1_1_1_1_',
+      kick: bars('k...k...k...k...', 'k...k...k...k...', 'k...k...k...k...', 'k.k.k.k.k.k.k.k.'),
+      snare: bars(REST, REST, 's...s...s...s...', 's.s.s.s.ssssssss'),
+      hat: '..h...h...h...h.',
+    },
+  },
+  order: ['intro', 'A', 'A2', 'B', 'B2', 'C', 'A', 'A2', 'calm', 'lift', 'C', 'A', 'A2'],
+};
+
 const DEGREE = { 1: 0, 3: 'third', 5: 7, 8: 12 };
 // Thin pulses are quieter than a square at the same peak: even them out.
 const WAVE_GAIN = { square: 1, pulse33: 1.25, pulse25: 1.5, triangle: 1.6, sawtooth: 1.6, toy: 1.3, sine: 1.4 };
@@ -1518,8 +1633,12 @@ function compile(def) {
   };
 }
 
-const TUNES = { city: compile(CITY), animals: compile(ANIMALS), ninja: compile(NINJA) };
+const TUNES = { city: compile(CITY), animals: compile(ANIMALS), ninja: compile(NINJA), demo: compile(DEMO) };
 const hasTune = (id) => Object.prototype.hasOwnProperty.call(TUNES, id);
+// What plays for a requested tune: the theme's own tune and the demo tune take turns,
+// each played once through. Asked for by itself (the test page), the demo tune loops.
+const SECOND = 'demo';
+const playlistOf = (id) => (id === SECOND ? [id] : [id, SECOND]);
 
 // The band of one running tune: a filter per instrument and the echo behind the lead.
 // All of it lives as long as the tune plays; the notes come and go through it.
@@ -1772,13 +1891,16 @@ function bandNoise(g, ins, t, c) {
 }
 
 // A player is one running tune with its own fade bus. It starts at the top of the
-// order list; the test page can start it at another pattern.
-function makePlayer(g, id, startAt, pattern) {
+// order list; the test page can start it at another pattern. A tune that takes over
+// from the one before it (fadeIn 0) starts at full level: its first note is on the beat.
+function makePlayer(g, id, startAt, pattern, fadeIn = FADE_IN) {
   const tune = TUNES[id];
   const bus = g.ctx.createGain();
-  bus.gain.value = 0;
-  bus.gain.setValueAtTime(0, startAt);
-  bus.gain.linearRampToValueAtTime(1, startAt + FADE_IN);
+  bus.gain.value = fadeIn > 0 ? 0 : 1;
+  if (fadeIn > 0) {
+    bus.gain.setValueAtTime(0, startAt);
+    bus.gain.linearRampToValueAtTime(1, startAt + fadeIn);
+  }
   // The fade-out has a gain of its own, so that stopping never has to cut into a
   // fade-in that is still under way.
   const out = g.ctx.createGain();
@@ -1791,7 +1913,8 @@ function makePlayer(g, id, startAt, pattern) {
 
 const stepTime = (p) => p.loopStart + p.tune.offs[p.idx];
 
-// Schedules the next half bar of the tune, starting at time t.
+// Schedules the next half bar of the tune, starting at time t. True when that was the
+// last one: the tune starts again, or the next one takes over, at stepTime(p).
 function playStep(g, p, t) {
   const c = p.tune.steps[p.idx];
   const ins = p.ins;
@@ -1802,10 +1925,10 @@ function playStep(g, p, t) {
   if (c.kick.length && (!only || only === 'kick')) bandKick(g, ins, t, c);
   if ((c.snare.length || c.hat.length) && (!only || only === 'noise')) bandNoise(g, ins, t, c);
   p.idx++;
-  if (p.idx >= p.tune.steps.length) {
-    p.idx = 0;
-    p.loopStart += p.tune.len;
-  }
+  if (p.idx < p.tune.steps.length) return false;
+  p.idx = 0;
+  p.loopStart += p.tune.len;
+  return true;
 }
 
 // Fades a tune out and ends everything that is still scheduled for it once it is
@@ -1822,6 +1945,18 @@ function fadeOutPlayer(p, at) {
   }
 }
 
+// Takes a silent player out of the graph, with whatever of it still runs (its vibrato).
+function unplugPlayer(p) {
+  try {
+    for (const src of Array.from(p.ins.live)) src.stop();
+    p.out.disconnect();
+    p.bus.disconnect();
+    for (const n of p.ins.nodes) n.disconnect();
+  } catch (e) {
+    // already gone
+  }
+}
+
 // ---------------------------------------------------------------- state
 
 let graph = null; // built on the first unlock()
@@ -1829,7 +1964,9 @@ let unlocked = false;
 let sfxOn = true;
 let musicOn = true;
 let wantTune = null; // last requested tune id, kept while music is off or locked
+let turn = 0; // whose turn it is in the playlist of that tune
 let player = null;
+let tails = []; // tunes that have handed over: nothing but their echo, dying away
 let timer = null;
 let queuedAsleep = 0; // effects accepted while the context was not running yet
 let sfxTheme = 'city'; // which voices the effects use; independent of the music
@@ -1858,12 +1995,29 @@ function sleep() {
   }
 }
 
+// The tune has played its last half bar: the next one of the playlist takes over on
+// the beat, without a fade. The old band stays until its echo has died away.
+function handOver(g, p) {
+  const list = playlistOf(p.list);
+  if (list.length < 2) return p;
+  const at = stepTime(p);
+  const id = list[(turn + 1) % list.length];
+  const next = makePlayer(g, id, at, 0, 0);
+  next.list = p.list;
+  turn = (turn + 1) % list.length;
+  p.doneAt = at + TAIL;
+  tails.push(p);
+  player = next;
+  return next;
+}
+
 // Lookahead scheduler: every tick, schedule the steps that fall within AHEAD seconds.
 function pump() {
-  const p = player;
+  let p = player;
   if (!p || !graph) return;
   try {
     const now = graph.ctx.currentTime;
+    while (tails.length && tails[0].doneAt < now) unplugPlayer(tails.shift());
     const due = stepTime(p);
     // After a long stall (janky frame, throttled timer) skip ahead instead of
     // firing a burst of late notes.
@@ -1871,7 +2025,7 @@ function pump() {
     for (let guard = 0; guard < 64; guard++) {
       const t = stepTime(p);
       if (t > now + AHEAD) break;
-      playStep(graph, p, t);
+      if (playStep(graph, p, t)) p = handOver(graph, p);
     }
   } catch (e) {
     // never let a scheduling problem reach the game
@@ -1890,34 +2044,33 @@ function stopTimer() {
 }
 
 function stopPlayer() {
-  const p = player;
-  if (!p) return;
+  if (!player) return;
+  // the echo of a tune that has just handed over goes with it
+  const going = tails.concat(player);
+  tails = [];
   player = null;
   stopTimer();
-  try {
-    fadeOutPlayer(p, graph.ctx.currentTime);
-  } catch (e) {
-    // fall through to the disconnect below
-  }
-  setTimeout(() => {
+  for (const p of going) {
     try {
-      p.out.disconnect();
-      p.bus.disconnect();
-      for (const n of p.ins.nodes) n.disconnect();
+      fadeOutPlayer(p, graph.ctx.currentTime);
     } catch (e) {
-      // already gone
+      // fall through to the disconnect below
     }
-  }, (FADE_OUT + 0.15) * 1000);
+  }
+  setTimeout(() => going.forEach(unplugPlayer), (FADE_OUT + 0.15) * 1000);
 }
 
-// Brings the playing tune in line with what was asked for.
+// Brings the playing tune in line with what was asked for. Music that starts (again)
+// starts with the tune whose turn it is, from the top.
 function syncMusic() {
   if (!graph || !unlocked) return;
   const target = musicOn ? wantTune : null;
-  if (player && player.id !== target) stopPlayer();
+  if (player && player.list !== target) stopPlayer();
   if (target && !player) {
     try {
-      player = makePlayer(graph, target, graph.ctx.currentTime + 0.06, firstPattern);
+      const list = playlistOf(target);
+      player = makePlayer(graph, list[turn % list.length], graph.ctx.currentTime + 0.06, firstPattern);
+      player.list = target;
     } catch (e) {
       player = null;
     }
@@ -1929,10 +2082,11 @@ function syncMusic() {
 // ---------------------------------------------------------------- offline rendering (dev only)
 
 // events: [{ t, sfx, opts, theme }], [{ t, siren: type, dur }] and/or
-// [{ t, music, from, dur }]. Resolves with an AudioBuffer. Without theme an effect
-// uses the voices chosen with setTheme(); a siren without dur runs until it stops by
-// itself; a tune starts at pattern number `from` of its order list and plays on
-// unless dur stops it.
+// [{ t, music, from, dur, once, follows }]. Resolves with an AudioBuffer. Without theme
+// an effect uses the voices chosen with setTheme(); a siren without dur runs until it
+// stops by itself; a tune starts at pattern number `from` of its order list and plays on
+// unless dur stops it or `once` lets it end after its last pattern. `follows` starts it
+// without a fade-in, as a tune that takes over from the one before it (dev/play.mjs).
 function render(seconds, events) {
   if (!OAC) return Promise.reject(new Error('OfflineAudioContext is not available'));
   const rate = 44100;
@@ -1952,10 +2106,12 @@ function render(seconds, events) {
     if (ev.music) {
       // With dur the tune is stopped the way the game stops it: whatever was
       // scheduled ahead by then is faded out and ended.
-      const p = makePlayer(g, hasTune(ev.music) ? ev.music : 'city', t, ev.from);
+      const p = makePlayer(g, hasTune(ev.music) ? ev.music : 'city', t, ev.from, ev.follows ? 0 : FADE_IN);
       p.only = ev.only || null; // 'lead' | 'arp' | 'bass' | 'kick' | 'noise'
       const until = ev.dur ? Math.min(seconds, t + ev.dur + AHEAD) : seconds;
-      while (stepTime(p) < until) playStep(g, p, stepTime(p));
+      while (stepTime(p) < until) {
+        if (playStep(g, p, stepTime(p)) && ev.once) break;
+      }
       if (ev.dur) fadeOutPlayer(p, t + ev.dur);
     }
   }
@@ -2065,8 +2221,11 @@ export const audio = {
 
   music(themeId) {
     try {
+      const before = wantTune;
       if (themeId === null || themeId === undefined || themeId === false) wantTune = null;
       else wantTune = hasTune(themeId) ? themeId : 'city';
+      // another theme starts with its own tune
+      if (wantTune !== before) turn = 0;
       syncMusic();
     } catch (e) {
       // ignore

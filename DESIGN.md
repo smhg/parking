@@ -149,7 +149,7 @@ the tests. A move is the id of the vehicle to tap; with a roped pair the partner
 | `js/core/generator.js`, `solver.js`, `rng.js` | levels, hints, seeded random numbers |
 | `js/art.js` | turns a theme into SVG `<symbol>`s and CSS colour variables |
 | `js/themes/city.js`, `animals.js`, `ninja.js` | the themes: 6 types each (short + long vehicle, figure), lift, icon, hero, palette |
-| `js/audio.js` | all sounds and both tunes, synthesized with Web Audio |
+| `js/audio.js` | all sounds and the tunes, synthesized with Web Audio |
 | `js/i18n.js`, `js/icons.js`, `js/store.js` | texts (nl/hu), interface icons, saved data |
 | `sw.js`, `manifest.webmanifest`, `icons/` | offline support and installation |
 
@@ -192,6 +192,12 @@ know gets the city voices, police siren included, and the city tune**, so a new 
 The ninjas have a lighter engine, no horns or sirens (each clan plucks its own notes on a string, in
 the scale of the ninja tune) and a kite in the wind for the lift.
 
+Music: every theme has its own tune, and a fourth one (`demo`: E minor, 150 BPM, in the manner of
+90s demo and cracktro music) is shared by all of them. The two take turns (`playlistOf()`): each plays
+once through, about 85 seconds, and the next starts on the beat of what would have been the repeat
+(`handOver()`), with no fade; the old tune's echo rings out over the new intro. A theme always starts
+with its own tune. Switching the music off and on starts the tune whose turn it was from the top.
+
 ## Working on it
 
 ```sh
@@ -215,6 +221,8 @@ node dev/cdp.mjs dev/tests/smoke.json   # headless Chrome run; screenshots land 
   installability, offline reload).
 - `dev/preview.html?theme=<id>` shows all art of a theme; `dev/audio-test.html` has a button per
   sound; `dev/icon.html` renders the app icons (see the comment in the file).
+- `node dev/play.mjs <tune> [<tune> ...]` plays tunes by themselves (rendered in headless Chrome);
+  `--save file.wav` keeps the sound.
 - The service worker is not registered on localhost unless the URL has `?sw`.
 
 ## Publishing (GitHub Pages)
@@ -243,6 +251,11 @@ all, is to be found out. Their three sounds (snore, wake, barrier) have not been
 2026-12-11, later: ninja theme added. Verified in headless Chrome (art preview, a level played to the
 end, largest lot, lift) and with the offline measurements of `dev/audio-test.html?offline` (levels and lengths of every ninja
 effect and of the tune). Nobody has listened to the ninja sounds or the tune yet.
+
+2026-12-12: second tune (`demo`) that takes turns with the theme's own. Checked with the offline
+measurements of `dev/audio-test.html?offline` (level, length, every pattern, stopping) and the
+hand-over in both directions in headless Chrome. Nobody has listened to it yet:
+`node dev/play.mjs city demo` plays it.
 
 Ideas not built: sticker album of the vehicles as a reward, more themes (fairy tale, sweet shops,
 holiday), a volume slider, two-seat vehicles for very short levels.
